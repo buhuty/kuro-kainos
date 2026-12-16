@@ -81,10 +81,10 @@ jobs:
         env:
           VAR_URL: ${{ vars.KURO_DATA_URL }}
         run: |
-          url="${VAR_URL:-https://apps.gedmira.lt/kuro-sargas/data}"
+          url="$(printf '%s' "${VAR_URL:-https://apps.gedmira.lt/kuro-sargas/data}" | tr -d '\r\n' | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')"
           url="${url%/}"
           if ! [[ "$url" =~ ^https://[A-Za-z0-9.-]+(:[0-9]+)?(/[A-Za-z0-9._~/-]*)?$ ]]; then
-            echo "::error::Netinkamas duomenų adresas (reikia https://host/kelias)"; exit 1
+            echo "::error::Netinkamas duomenų adresas '$url' (reikia https://host/kelias)"; exit 1
           fi
           echo "data_url=$url" >> "$GITHUB_OUTPUT"
           echo "Duomenų adresas: $url"
@@ -171,42 +171,44 @@ jobs:
           FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
           FTP_REMOTE_DIR: ${{ vars.FTP_REMOTE_DIR }}
         run: |
-          remote_dir="${FTP_REMOTE_DIR:-public_html/kuro-sargas}"
+          remote_dir="$(printf '%s' "${FTP_REMOTE_DIR:-public_html/kuro-sargas}" | tr -d '\r\n' | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')"
+          ftp_server="$(printf '%s' "$FTP_SERVER" | tr -d '\r\n' | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')"
           if ! [[ "$remote_dir" =~ ^[A-Za-z0-9._/-]+$ ]] || [[ "$remote_dir" == *".."* ]]; then
-            echo "::error::Netinkamas FTP_REMOTE_DIR"; exit 1
+            echo "::error::Netinkamas FTP_REMOTE_DIR: '$remote_dir'"; exit 1
           fi
-          if ! [[ "$FTP_SERVER" =~ ^[A-Za-z0-9.-]+$ ]]; then
+          if ! [[ "$ftp_server" =~ ^[A-Za-z0-9.-]+$ ]]; then
             echo "::error::Netinkamas FTP_SERVER"; exit 1
           fi
-          # Slaptažodis perduodamas per ~/.netrc (chmod 600) – nepateks į ps ir atsparus specialiesiems simboliams
+          # Prisijungimas per laikiną chmod 600 lftp scenarijų (nepateks į ps ir atsparus specialiesiems simboliams)
           umask 077
-          python - <<'PY'
+          script="$(mktemp "${RUNNER_TEMP}/upload.XXXXXX.lftp")"
+          trap 'rm -f "$script"' EXIT
+          FTP_SERVER_CLEAN="$ftp_server" REMOTE_DIR_CLEAN="$remote_dir" SCRIPT_PATH="$script" python - <<'PY'
           import os
           from pathlib import Path
-          def q(s): return '"' + s.replace('\\', '\\\\').replace('"', '\\"') + '"'
-          p = Path.home() / ".netrc"
-          p.write_text(
-              f"machine {os.environ['FTP_SERVER']}\n"
-              f"  login {q(os.environ['FTP_USERNAME'])}\n"
-              f"  password {q(os.environ['FTP_PASSWORD'])}\n",
-              encoding="utf-8",
-          )
+          def q(s: str) -> str:
+              return '"' + s.replace('\\', '\\\\').replace('"', '\\"') + '"'
+          host = os.environ["FTP_SERVER_CLEAN"]
+          user = os.environ["FTP_USERNAME"].strip()
+          passwd = os.environ["FTP_PASSWORD"].strip("\r\n")
+          rdir = os.environ["REMOTE_DIR_CLEAN"]
+          lines = [
+              "set cmd:fail-exit true",
+              "set net:timeout 25",
+              "set net:max-retries 3",
+              "set ftp:passive-mode true",
+              "set ftp:ssl-force true",
+              "set ftp:ssl-protect-data true",
+              "set ssl:verify-certificate yes",
+              f"open -u {q(user)},{q(passwd)} {q('ftp://' + host)}",
+              f"mkdir -pf {q(rdir + '/data')}",
+              f"mirror -R --delete --parallel=2 --exclude ^data/ site {q(rdir)}",
+              f"mirror -R --parallel=2 site/data {q(rdir + '/data')}",
+              "bye",
+          ]
+          Path(os.environ["SCRIPT_PATH"]).write_text("\n".join(lines) + "\n", encoding="utf-8")
           PY
-          trap 'rm -f "$HOME/.netrc"' EXIT
-          lftp -f - <<EOF
-          set cmd:fail-exit true
-          set net:timeout 25
-          set net:max-retries 3
-          set ftp:passive-mode true
-          set ftp:ssl-force true
-          set ftp:ssl-protect-data true
-          set ssl:verify-certificate yes
-          open "$FTP_SERVER"
-          mkdir -pf "$remote_dir/data"
-          mirror -R --delete --parallel=2 --exclude ^data/ site "$remote_dir"
-          mirror -R --parallel=2 site/data "$remote_dir/data"
-          bye
-          EOF
+          lftp -f "$script"
 
   keepalive:
     if: github.event.schedule == '0 4 * * 1'
