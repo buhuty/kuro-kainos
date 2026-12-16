@@ -24,3 +24,10 @@ android/app/release/
 *.keystore
 *.jks
 frontend/data/*.json
+
+# Vidiniai AI agentų ir darbo eigos failai (tik lokaliai, neviešinti GitHub)
+.claude/
+CLAUDE.md
+GEMINI.md
+UZDUOTIS.md
+ATASKAITA.md
