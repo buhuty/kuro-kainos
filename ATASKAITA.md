@@ -24,3 +24,31 @@
 
 ### qa-security
 Kritinių nerasta (SQL visur parametrizuotas, jokių DELETE, timeout'ai visur). Rasta 6 vidutinės + 11 smulkių – **visos pataisytos**: senesnė kaina nebeperrašo naujesnės (`stale`), viena bloga ENA eilutė/DB klaida nebesustabdo viso rinkimo, ateities laikai nukerpami (šviežumas negali „įšalti“), plačiau gaudomos httpx klaidos, saugus `log_sync`, Waze sustoja po 5 klaidų iš eilės, `tzdata` priklausomybė, neutralus `User-Agent`.
+
+---
+
+## 2 etapas: FastAPI ir šviežumo indikatoriai ✅
+
+**Komanda:** `backend-api` → (`qa-security` ‖ `tester`) → `backend-api` (pataisymai).
+
+### Kas padaryta
+- `backend/main.py` (`create_app()`), `backend/freshness.py`, `backend/geocode.py`.
+- Endpoint'ai: `/api/nearby` (sort `price|distance|updated`), `/api/cheapest-lt` (`city` nejautrus diakritikai: „Siauliai“ = „Šiauliai“, `max_age_days`, 0 = be ribos), `/api/cities` (papildomas – miestų filtrui UI), `/api/station/{id}`, `/api/station/{id}/history` (taškai + min/max/current, „Kaupiama istorija“), `/api/stations/batch`, `/api/geocode` (Nominatim, `countrycodes=lt`, ≤1 užkl./s globaliai, talpykla 30 d., neigiama talpykla 1 d.), `/api/status`, `POST /api/refresh`.
+- Kiekviena kaina: `price, prev_price, price_diff, updated_at, age_minutes, freshness (fresh/aging/stale), freshness_text` („atnaujinta prieš 35 min.“, „prieš 8 d.“, „atnaujinimo laikas nežinomas“). Visos 4 rūšys visada grąžinamos (`98: null`, nes ENA 98 neteikia).
+- APScheduler per `lifespan`: kas 2 val. (`KURO_SYNC_INTERVAL_H`), pirmas paleidimas po 30 s jei DB tuščia/pasenusi, `DISABLE_SCHEDULER=1` testams; bendras lock'as neleidžia rankiniam ir planuoklio sync vykti kartu.
+- CORS (`capacitor://localhost`, `http(s)://localhost`, + `KURO_CORS_ORIGINS`), rate-limit (120/min API, 20/min geocode per IP, LRU, IPv6 /64), JSON klaidos lietuviškai, saugumo antraštės, statiniai `frontend/` failai.
+
+### Savarankiški sprendimai
+1. **Šviežumas niekada „nemeluoja“:** jei šaltinis nepateikė laiko, naudojamas kainos atsiradimo laikas iš `price_history`, o ne `checked_at` (kuris atsinaujina kas sync ir rodytų „ką tik“). Nežinoma → `stale` + „atnaujinimo laikas nežinomas“. Slenksčiai: fresh < 24 val., aging 24–72 val., stale > 72 val.
+2. Degalinės be pasirinkto kuro kainos `nearby` rodomos sąrašo gale (`only_priced=true` – paslepia).
+3. `/api/refresh`: be `KURO_ADMIN_TOKEN` leidžiamas tik iš paties serverio (loopback), ne dažniau kas 10 min. ir ne anksčiau kaip 15 min. po sėkmingo sync – apsauga, kad ENA/Overpass nebūtų apkraunami.
+4. `/api/docs` tik su `KURO_DEBUG=1`. Serveris turi veikti su **1 uvicorn workeriu** (planuoklis ir Nominatim ribojimas – proceso lygio).
+5. CSP per serverį nededamas, nes APK atveju HTML kraunamas iš APK, o ne iš serverio; Leaflet bus laikomas lokaliai.
+
+### Testai
+- `pytest`: **293 passed** (be tinklo), realus Nominatim testas – passed.
+- E2E su realia visos LT DB (876 degalinės, 2042 ENA kainos): `/api/nearby` mediana **~10 ms** (reikalavimas < 200 ms), `cheapest-lt` ~4 ms; CORS preflight `capacitor://localhost` OK; NaN/Infinity nerasta 33 endpoint'ų variantuose.
+- Realūs pavyzdžiai: pigiausias dyzelinas LT – Bonsa Rietavas 1,94 €; pigiausias 95 Kaune – Jozita 1,57 €.
+
+### qa-security
+Kritinių nerasta (SQL parametrizuotas, CORS be `*`, path traversal neįmanomas, stack trace nenuteka). 5 vidutinės + 11 smulkių; pataisytos visos aktualios (šviežumo „ką tik“ klaida, rate-limiter apėjimas, geocode gijų užėmimas, neapsaugotas refresh, 500 be CORS, vidinių klaidų nutekėjimas per `/api/status`). Palikta sąmoningai: UA kontaktas (konfigūruojamas vėliau), reverse-proxy pastaba (README), XSS – perduota `mobile-ui` (tik `textContent`).
