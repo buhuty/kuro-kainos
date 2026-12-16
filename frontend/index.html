@@ -8,7 +8,7 @@
   <meta name="description" content="Kuro Sargas – pigiausi degalai šalia jūsų: 95, 98, dyzelinas ir LPG visoje Lietuvoje.">
   <meta name="format-detection" content="telephone=no">
   <meta name="referrer" content="no-referrer">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://tile.openstreetmap.org; connect-src 'self' http: https:; object-src 'none'; base-uri 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://tile.openstreetmap.org; connect-src 'self' http: https:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'">
   <title>Kuro Sargas</title>
   <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
   <link rel="apple-touch-icon" href="icons/icon-192.png">
@@ -36,7 +36,7 @@
     </div>
   </header>
 
-  <div class="status-banner" id="status-banner" role="status" aria-live="polite" hidden>
+  <div class="status-banner warn" id="status-banner" role="status" aria-live="polite" hidden>
     <span class="status-text" id="status-text"></span>
     <button type="button" class="link-btn" id="status-retry">Atnaujinti</button>
   </div>
@@ -54,6 +54,7 @@
                  enterkeyhint="search" maxlength="120" autocapitalize="words" spellcheck="false">
           <button type="submit" class="btn btn-secondary" id="search-btn">Ieškoti</button>
         </form>
+        <div class="suggest" id="search-suggest" aria-live="polite" hidden></div>
         <div class="chips chips-scroll" id="city-chips" aria-label="Greitieji miestai"></div>
         <p class="loc-label" id="loc-label" aria-live="polite"></p>
       </div>
@@ -151,8 +152,10 @@
   <noscript><p class="noscript">Programėlei reikia įjungto JavaScript.</p></noscript>
 
   <script src="vendor/leaflet/leaflet.js"></script>
+  <script src="js/build_config.js"></script>
   <script src="js/config.js"></script>
   <script src="js/format.js"></script>
+  <script src="js/static_engine.js"></script>
   <script src="js/api.js"></script>
   <script src="js/ui.js"></script>
   <script src="js/map.js"></script>

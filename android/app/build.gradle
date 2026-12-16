@@ -1,5 +1,7 @@
 apply plugin: 'com.android.application'
 
+def kuroLanHttp = (project.findProperty('kuroLanHttp') ?: 'false').toString().toBoolean()
+
 android {
     namespace "lt.kurosargas.app"
     compileSdk rootProject.ext.compileSdkVersion
@@ -7,13 +9,26 @@ android {
         applicationId "lt.kurosargas.app"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 4
-        versionName "0.4.0"
+        versionCode 5
+        versionName "0.5.0"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
+        // Tinklo saugumas: numatyta – tik HTTPS (išskyrus localhost).
+        // `./gradlew assembleDebug -PkuroLanHttp=true` – leidžia HTTP LAN FastAPI serveriui.
+        manifestPlaceholders = [kuroCleartext: kuroLanHttp ? "true" : "false"]
+        if (kuroLanHttp) {
+            versionNameSuffix "-lan"   // LAN (HTTP) variantas atskiriamas nuo saugaus
+        }
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
              // Default: https://android.googlesource.com/platform/frameworks/base/+/282e181b58cf72b6ca770dc7ca5f91f135444502/tools/aapt/AaptAssets.cpp#61
             ignoreAssetsPattern '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
+        }
+    }
+    sourceSets {
+        if (kuroLanHttp) {
+            // LAN režimo NSC perrašo pagrindinį (debug/release overlay turi pirmenybę prieš main).
+            debug.res.srcDirs += 'src/lanhttp/res'
+            release.res.srcDirs += 'src/lanhttp/res'
         }
     }
     buildTypes {

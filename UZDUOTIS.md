@@ -1,50 +1,73 @@
-# Autonominis veiksmų planas CEO (1–4 etapai): „Kuro Sargas“ Android programėlė
+# Užduotis CEO (5 etapas): 0 € HTTPS sprendimas 24/7 (GitHub Pages / Vercel + GitHub Actions) ir paruošta Android APK
 
-Vartotojas išvykęs, todėl privalai savarankiškai ir nuosekliai įgyvendinti **visus 4 etapus iš eilės**, po kiekvieno etapo atlikdamas testavimą (`tester`), saugumo patikrą (`qa-security`) ir išsaugodamas tarpinį rezultatą per `git commit`.
+1–4 etapai jau atlikti ir priimti Direktoriaus. Vartotojas kol kas **nenori mokėti už VPS ar domeną**, todėl tikslas – sukurti visiškai nemokamą (0 €/mėn.), 24/7 veikiantį **HTTPS** sprendimą, kad programėlė (tiek Android APK, tiek PWA su GPS) veiktų iš bet kurios Lietuvos vietos net išjungus namų kompiuterį.
 
-## Privalomos darbo taisyklės (Direktoriaus kontrolė)
-- **7.5 GB RAM riba:** Sub-agentus vykdyk **tik nuosekliai (po 1 vienu metu)**, niekada lygiagrečiai. Nenaudok sunkių JS bundler'ių (React/Webpack) ar *Android Studio* emuliatoriaus.
-- **Draudimai:** Jokio `rm`, `mv` ar `git reset --hard` be vartotojo leidimo.
-- **Švarus Git:** Prieš pirmą commit sukurk `.gitignore` (`node_modules/`, `__pycache__/`, `.pytest_cache/`, `android/app/build/`, `dist/`, `*.apk`, `*.db-wal`, `*.db-shm`, `.env`).
+**Svarbu:** esamas FastAPI + SQLite backend'as (`backend/main.py`) **neištrinamas ir nesulaužomas** – jis lieka kaip pilnas variantas ateičiai (VPS / Tailscale / vietiniam tinklui).
 
-## 1 etapas: Duomenų bazė ir Waze/OSM surinkėjai
-1. `backend/database.py`: SQLite schema (`stations`, `current_prices` su `prev_price` pokyčiui rodyti, `price_history`, `geocode_cache`) su indeksais koordinatėms ir kainoms.
-2. `backend/scrapers/osm_stations.py`: Lietuvos degalinių koordinačių ir tinklų (normalizuojant Circle K, Neste, Viada, Orlen, Baltic Petroleum, EMSI, Skulas, Alauša, Jozita, Kvistija, Saurida ir kt.) parsisiuntimas iš OpenStreetMap Overpass API su aiškiu `User-Agent`, `timeout` ir bent vienu atsarginiu Overpass veidrodžiu (mirror).
-3. `backend/scrapers/waze_prices.py`: mandagus (3–5 sek. pauzės) Waze žemėlapio duomenų surinkimas Lietuvos miestams/magistralėms su `updated_at_source`, susiejimu (< 150 m) ir kainų pokyčių archyvavimu į `price_history`.
-   - **Atsarginis planas (Fallback):** sutrikus Waze/OSM (timeout, 429/5xx), naudoti ribotą pakartojimą (backoff), **neištrinti** esamų SQLite duomenų, o vieno regiono klaida neturi nutraukti kitų regionų surinkimo.
-4. **Patikra ir Commit:** paleisk realų testą Vilniaus regionui, įsitikink, kad įrašomos degalinės ir kainos, atlik `qa-security` patikrą ir padaryk `git commit -m "1 etapas: DB ir Waze/OSM surinkejai"`.
+## Privalomos darbo taisyklės
+- Kūrimo sub-agentus leisk nuosekliai (po 1), skaitymo tipo (`qa-security`, `tester`) galima po 2.
+- Jokio `rm`, `mv` ar `git reset --hard` be vartotojo leidimo.
+- Užbaigus – `tester`, `qa-security`, atnaujinta `ATASKAITA.md` (pridėti 5 etapo skiltį) ir `git commit -m "5 etapas: 0 EUR HTTPS (statinis rezimas, GitHub Actions/Pages ir Vercel)"`.
 
-## 2 etapas: FastAPI serveris ir kainų šviežumo logika
-1. `backend/main.py`:
-   - `GET /api/nearby?lat=...&lon=...&radius_km=5&fuel=D&sort=price` – Haversine atstumas (km), kaina, kainos pokytis (`price_diff`), lietuviškas šviežumo tekstas (pvz., „atnaujinta prieš 35 min.“, „atnaujinta prieš 8 d.“) ir statusas (`fresh` < 24 val., `aging` 1–3 d., `stale` > 3 d.). Palaikyti rūšiavimą: `price` (numatytasis), `distance`, `updated`.
-   - `GET /api/cheapest-lt?fuel=D&limit=10&max_age_days=3&city=` – TOP mažiausios kainos visoje Lietuvoje (su neprivalomu miesto filtru `city`).
-   - `GET /api/station/{id}` ir `GET /api/station/{id}/history?fuel=D&days=30` – visos degalinės kuro rūšys (`95`, `98`, `D`, `LPG`) bei 7/30 d. kainų istorijos archyvas grafikui.
-   - `GET /api/stations/batch?ids=1,2,3` – patogus duomenų gavimas skirtukui „Mano degalinės“.
-   - `GET /api/geocode?q=...` – adreso/miesto pavertimas į koordinates per Nominatim (`countrycodes=lt`, privalomas `User-Agent`, rate-limit ≤ 1 užkl./sek. ir talpykla).
-   - `GET /api/status` – degalinių skaičius ir paskutinio sinchronizavimo laikas.
-   - Integruotas fono planuoklis (APScheduler per FastAPI `lifespan`), atnaujinantis kainas kas 2 val., su galimybe išjungti testuose (`DISABLE_SCHEDULER=1`).
-   - CORS palaikymas (įskaitant `capacitor://localhost`, `http://localhost`) ir statinių `frontend/` failų pateikimas.
-2. **Patikra ir Commit:** `pytest` visiems API endpoint'ams (įskaitant šviežumo slenksčius ir fallback scenarijus), `qa-security` patikra ir `git commit -m "2 etapas: FastAPI ir sviezumo indikatoriai"`.
+---
 
-## 3 etapas: Mobilioji sąsaja (Mobile-First UI + Žemėlapis)
-1. `frontend/`: tikro Lietuvos vairuotojo (Android) ekranui (360–412 px) pritaikytas dizainas:
-   - Automatinis tamsus/šviesus režimas (`prefers-color-scheme`) + rankinis perjungiklis viršuje (svarbu naktiniam važiavimui).
-   - **Valdymas nykščiu:** 4 skirtukai **ekrano apačioje** (*bottom navigation bar*, paspaudimo sritys ≥ `48×48 px`).
-   - Kuro rūšies (`95`, `98`, `D`, `LPG`), spindulio (`3 / 5 / 10 / 25 km`) ir rūšiavimo (**Pigiausios** / **Artimiausios** / **Naujausios**) pasirinkimai išsaugomi `localStorage`.
-   - Lietuviškas kainų formatas (`1,479 €` / `1,48 €`), pokyčio indikatorius (`▼ -0,02 €` / `▲ +0,03 €`), spalva + ikonėlė + tekstas šviežumui (🟢 < 24 val., 🟡 1–3 d., 🔴 > 3 d. „Sena kaina“); niekada nerodyti `null`/`NaN`.
-2. 4 skirtukai:
-   - **Artimiausios:** pagal GPS arba suvestą adresą, su greitaisiais Lietuvos miestų mygtukais (**Vilnius**, **Kaunas**, **Klaipėda**, **Šiauliai**, **Panevėžys**), jei GPS išjungtas.
-   - **Žemėlapis:** Leaflet.js su spalvotais žymekliais, rodančiais **pačią kainą tiesiogiai žymeklyje** (pigiausia išskirta), paspaudus – kompaktiška apatinė kortelė (*bottom sheet*), bei „Mano vieta“ mygtukas apačioje dešinėje.
-   - **Pigiausia LT:** TOP 10 Lietuvoje su miesto filtru („Visa Lietuva“ + didieji miestai) ir šviežumo filtru (numatyta ≤ 3 d.).
-   - **Mano degalinės:** saugomos `localStorage` (žvaigždutė ★ bet kurioje kortelėje), su tuščios būsenos užuomina.
-3. Degalinės detalus langas (*bottom sheet* / modalas): visos degalinės kuro rūšys su kainomis ir šviežumu, lengvas 7/30 d. kainų istorijos grafikas (inline SVG arba Canvas be sunkių CDN bibliotekų; jei < 2 įrašai – aiški žinutė „Kaupiama istorija“), ★ mygtukas ir du dideli mygtukai nykščiui: **„Waze“** (`https://waze.com/ul?ll={lat},{lon}&navigate=yes`) bei **„Google Maps“** (`https://www.google.com/maps/dir/?api=1&destination={lat},{lon}`).
-4. **Android ir ryšio atsparumas:** konfigūruojamas `API_BASE_URL` (saugomas `localStorage`, su paprastu nustatymų mygtuku, kad Android APK galėtų jungtis prie backend IP/domeno) ir paskutinių duomenų talpykla `localStorage` praradus ryšį kelyje.
-5. **Patikra ir Commit:** JS sintaksės, API sąveikos ir UI patikra (mobilus plotis), `qa-security` patikra ir `git commit -m "3 etapas: Mobilioji sasaja ir zemelapis"`.
+## 5 etapo reikalavimai
 
-## 4 etapas: Android APK pakavimas (Capacitor) ir galutinė ataskaita
-1. Paruošti `package.json`, `capacitor.config.json` (su `webDir`, Android HTTP/cleartext palaikymu vietiniam backend'ui) bei `frontend/manifest.json` (PWA „Pridėti prie pagrindinio ekrano“ atsarginiam variantui), sukonfigūruoti Android platformą (`npx cap add android` ir `npx cap sync android`).
-2. **Tikro `.apk` sugeneravimas (A planas + atsarginis B planas):**
-   - **A planas (vietinis build be `sudo` ir be *Android Studio*):** kadangi sistemoje jau yra `node`/`npm`, bet dar nėra `java` ir `Android SDK`, pamėgink į vartotojo katalogą (pvz., `~/tools/jdk` ir `~/android-sdk`) parsisiųsti oficialius lengvus paketus: portable **OpenJDK 21** (Adoptium Temurin) ir **Android Command-Line Tools** (`sdkmanager`: `platform-tools`, reikalinga `platforms;android-*` ir `build-tools;*`). Tada paleisk `cd android && ./gradlew assembleDebug` ir sugeneruotą `.apk` nukopijuok į `dist/kuro-sargas-debug.apk`.
-   - **B planas (jei A planas nepavyktų dėl tinklo, licencijų ar Gradle klaidų):** neužstrigti – palikti tvarkingai sukonfigūruotą `android/` projektą ir sukurti paruoštą `.github/workflows/build-apk.yml` (automatinis `.apk` surinkimas debesyje per GitHub Actions), o tikslią priežastį aprašyti `ATASKAITA.md`.
-3. Sukurti aiškią paleidimo instrukciją `README.md` (kaip paleisti backend'ą, kaip nustatyti serverio adresą programėlėje ir kaip įsidiegti `.apk` arba naudoti kaip PWA Android telefone).
-4. Surašyti išsamią visų 4 etapų ataskaitą į `ATASKAITA.md` (kas padaryta, savarankiški sprendimai, testų ir `qa-security` rezultatai, ar pavyko A ar B planas dėl `.apk`) ir padaryti galutinį `git commit`.
+### 1. Statinis duomenų eksportuotojas (`backend/export_static.py`)
+Sukurti modulį, kuris iš esamos SQLite DB (arba po `run_all.sync_all()`) eksportuoja kompaktiškus JSON failus į nurodytą katalogą (numatyta `frontend/data/`):
+1. **`latest.json`** (~200–350 KB nekompresuotas):
+   - `schema_version`, `generated_at` (ISO UTC), `attribution` (OSM + ENA).
+   - `cities`: ~65 LT miestų sąrašas su koordinatėmis (`name`, `lat`, `lon`, `station_count`) momentinei miestų paieškai ir filtrui.
+   - `stations`: visos LT degalinės kompaktišku formatu (`id`, `name`, `brand`, `address`, `city`, `lat`, `lon`, `prices`: `{95, 98, D, LPG}` su `price`, `prev_price`, `price_diff`, `updated_at`).
+   - Jokių `NaN`/`Infinity` reikšmių; `generated_at` ir `updated_at` griežtai ISO UTC.
+2. **`history.json`** (30 dienų kainų pokyčių archyvas):
+   - Sugrupuotas pagal `station_id` → `fuel` → `[[recorded_at, price], ...]` (kompaktiškas formatas, kad failas būtų kuo mažesnis).
+3. **Istorijos išsaugojimas tarp paleidimų (be mokamos DB):**
+   - `export_static.py` turi palaikyti parametrą `--seed-from <url_arba_katalogas>`, kuris prieš naują ENA surinkimą (kai GitHub Actions pradeda nuo tuščios DB) atkuria esamą 30 d. istoriją ir paskutines kainas (`prev_price`) iš ankstesnio `latest.json` ir `history.json` (jei pasiekiami; jei ne – startuoja švariai be klaidos).
+   - `frontend/data/*.json` įtraukti į `.gitignore`, kad automatiniai duomenų atnaujinimai neterštų `master` šakos.
+
+### 2. Dvigubo režimo Frontend (`frontend/js/`)
+Atnaujinti `config.js` ir `api.js` (be jokių JS bundler'ių, išlaikant 100% Vanilla JS):
+1. **Automatinis režimo pasirinkimas:**
+   - **API režimas:** jei vartotojas nustatymuose (⚙) įvedė FastAPI serverio adresą (`apiBase` su `/api`) ARBA puslapis atidarytas tiesiai iš FastAPI serverio.
+   - **Statinis HTTPS režimas:** jei nurodytas statinis duomenų šaltinis (`dataBase` / numatytasis `DEFAULT_DATA_URL` arba atidaryta iš GitHub Pages / Vercel, kur `/api/status` nėra, bet yra `./data/latest.json`).
+2. **Klientinis skaičiavimas statiniame režime (`frontend/js/static_engine.js`):**
+   - Vieną kartą parsisiunčia `latest.json` (ir išsaugo `localStorage` – kelyje dingus ryšiui veikia **visos Lietuvos** degalinės!).
+   - Vietoje naršyklėje/telefone tiksliai atlieka viską, ką daro FastAPI:
+     - `nearby`: Haversine atstumas, spindulys, kuro filtras, rūšiavimas (`price` / `distance` / `updated`), `only_priced`.
+     - `cheapest-lt`: TOP 10 Lietuvoje su diakritikai nejautriu miesto filtru ir `max_age_days`.
+     - `station/{id}` ir `stations/batch` (Mano degalinės).
+     - **Realaus laiko šviežumas:** `fresh` (< 24 val.), `aging` (1–3 d.), `stale` (> 3 d.) ir lietuviškas tekstas („atnaujinta prieš 35 min.“) skaičiuojamas pagal `updated_at` ir dabartinį laiką `Date.now()` – niekada „neįšąla“.
+     - `history`: `history.json` užkraunamas tik pirmą kartą atidarius degalinės detalių langą (*lazy load*) ir kešuojamas atmintyje.
+3. **Adreso paieška statiniame režime:**
+   - 1 lygis: momentinė paieška per `latest.json` esančius ~65 LT miestus (veikia net offline!).
+   - 2 lygis (gatvės/tikslūs adresai, tik paspaudus „Ieškoti“/Enter): užklausa į nemokamą OSM geokoderį **Photon** (`https://photon.komoot.io/api/?q=...&bbox=20.9,53.8,26.9,56.5&limit=5`), griežtai validuojant atsakymą (tik skaitinės koordinatės Lietuvos ribose, apsauga nuo XSS – tik `textContent`).
+   - Atnaujinti CSP `<meta>` faile `frontend/index.html`, kad aiškiai leistų `https://photon.komoot.io`.
+4. **Nustatymai (⚙):**
+   - Aiškus pasirinkimas / indikatorius, kokiu režimu dabar veikia programėlė (pvz., „Automatinis (HTTPS duomenys)“ arba „Nuosavas serveris“), su galimybe bet kada įvesti savo FastAPI adresą (pvz., Tailscale ar LAN) arba grįžti prie numatytojo HTTPS.
+
+### 3. 0 € automatizacija: GitHub Actions + GitHub Pages + Vercel paruošimas
+1. **`.github/workflows/deploy-pages.yml`:**
+   - Paleidžiamas pagal tvarkaraštį **kas 2 val.** (`cron: '15 */2 * * *'`), rankiniu būdu (`workflow_dispatch`) ir po push į `master` (kai keičiasi `frontend/`).
+   - Atkuria ankstesnius `latest.json` ir `history.json` iš gyvo GitHub Pages URL (arba `gh-pages` šakos), paleidžia OSM (jei reikia/kas 7 d. arba kai trūksta) + ENA surinkėją, sugeneruoja naujus `data/latest.json` ir `data/history.json`, sujungia su `frontend/` ir publikuoja į **GitHub Pages** (`actions/deploy-pages`, minimalios teisės, visi Actions prisegti prie commit SHA).
+   - Jei ENA laikinai nepasiekiamas – neperrašo gyvo puslapio tuščiais duomenimis (išsaugo ankstesnį snapshot'ą ir pažymi klaidos įspėjimą).
+2. **Vercel paruošimas (`vercel.json`):**
+   - Minimali statinė konfigūracija (`outputDirectory: "frontend"`, saugumo antraštės), kad vartotojas, jei norės `.vercel.app` domeno, galėtų prijungti repozitoriją prie Vercel vienu paspaudimu (nurodant GitHub Pages `data/` URL arba publikuojant iš `gh-pages`).
+
+### 4. Android APK paruošimas HTTPS režimui ir saugumo sustiprinimas
+1. **Konfigūruojamas numatytasis HTTPS URL surinkimo metu:**
+   - Pridėti paprastą skriptą (pvz., `scripts/set_default_url.py` arba build žingsnį), kuris prieš `npx cap sync android` gali įrašyti numatytąjį HTTPS duomenų URL (iš env kintamojo `KURO_DEFAULT_DATA_URL` / GitHub Actions kintamojo `vars.KURO_DATA_URL`), kad įdiegus APK į telefoną **viskas veiktų iškart be jokių nustatymų per ⚙**.
+2. **Tinklo saugumas (`network_security_config.xml`):**
+   - Vietoj globalaus `usesCleartextTraffic="true"` visam internetui sukonfigūruoti Android `res/xml/network_security_config.xml`, kuris:
+     - **Visiems viešiems domenams reikalauja HTTPS** (`cleartextTrafficPermitted="false"`).
+     - `cleartext` leidžia tik `localhost` ir vietiniam LAN (arba tik debug build'e), kad perėjus prie HTTPS srautas būtų saugus ir viešame Wi-Fi.
+3. Atnaujinti `.github/workflows/build-apk.yml`, kad palaikytų `vars.KURO_DATA_URL` ir surinktų APK su jau įkeptu HTTPS adresu.
+4. Perkompiliuoti vietinį `dist/kuro-sargas-debug.apk` ir patikrinti su `apksigner verify`.
+
+### 5. Testavimas, QA ir aiški 5 min. instrukcija
+1. **`pytest`:** testai `backend/export_static.py` (eksportas, `--seed-from` istorijos atkūrimas, 30 d. nukirpimas, jokių `NaN`, JSON dydžio kontrolė) + esami 336 testai turi toliau praeiti 100%.
+2. **UI E2E (statinis režimas BE FastAPI):** paleisti headless Chrome E2E testus prieš paprastą statinį serverį (`python3 -m http.server` su eksportuotais realiais/testiniais `data/latest.json` ir `data/history.json`), įsitikinti, kad veikia visi 4 skirtukai, šviežumo ženkleliai, žemėlapis, istorijos grafikas, miestų paieška ir offline talpykla.
+3. **`qa-security`:** patikrinti CSP, Photon validaciją, `network_security_config.xml`, GitHub Actions teises ir SHA prisegimus, duomenų nepraradimą sutrikus ENA.
+4. **`README.md` ir `ATASKAITA.md`:**
+   - `README.md` pridėti aiškią **„0 € paleidimas per 5 minutes (HTTPS 24/7)“** instrukciją (kaip sukurti GitHub repo, įjungti GitHub Pages, gauti savo `https://...` nuorodą ir sugeneruoti APK su įkeptu adresu; taip pat trumpą Tailscale alternatyvą, jei norisi gyvo FastAPI savo kompiuteryje).
+   - `ATASKAITA.md` papildyti 5 etapo ataskaita.

@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Kuro Sargas: LAN režimas (įjungiamas tik surenkant su -PkuroLanHttp=true).
+     Leidžia nešifruotą HTTP vietiniam FastAPI serveriui (pvz. http://192.168.1.10:8000).
+     Android NSC nepalaiko IP intervalų, todėl šiame režime HTTP leidžiamas visiems adresams –
+     naudoti tik namų tinkle / asmeniniam testavimui. -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>

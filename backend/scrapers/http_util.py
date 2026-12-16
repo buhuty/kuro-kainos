@@ -17,7 +17,7 @@ import logging
 import random
 import time
 from datetime import datetime, timezone
-from typing import Any, Mapping, Optional
+from typing import Any, Callable, Mapping, Optional
 
 import httpx
 
@@ -83,6 +83,20 @@ def backoff_delay(attempt: int, retry_after: Optional[float] = None) -> float:
     return delay + random.uniform(0, 1)
 
 
+def _read_limited(resp: httpx.Response, limit: int, url: str) -> bytes:
+    too_big = HttpError(f"Per didelis atsakymas (> {limit} B)", resp.status_code, url,
+                        retryable=False)
+    cl = resp.headers.get("Content-Length", "").strip()
+    if cl.isdigit() and int(cl) > limit:
+        raise too_big
+    buf = bytearray()
+    for chunk in resp.iter_bytes():
+        buf += chunk
+        if len(buf) > limit:
+            raise too_big
+    return bytes(buf)
+
+
 def fetch_json(
     url: str,
     params: Optional[Mapping[str, Any]] = None,
@@ -91,12 +105,22 @@ def fetch_json(
     timeout: float = 30.0,
     retries: int = 3,
     client: Optional[httpx.Client] = None,
+    max_bytes: Optional[int] = None,
+    url_check: Optional[Callable[[str], bool]] = None,
 ) -> Any:
-    """Parsiunčia ir išparsina JSON. Nepavykus – `HttpError`."""
+    """Parsiunčia ir išparsina JSON. Nepavykus – `HttpError`.
+
+    `max_bytes` – dydžio riba (numatyta MAX_RESPONSE_BYTES) tikrinama PRIEŠ
+    skaitant: pagal Content-Length ir srautu (iter_bytes skaitiklis, išpakuoti
+    baitai – apsauga ir nuo gzip „bombų“). Viršijus – nekartojama `HttpError`.
+    `url_check(final_url)` – galutinis URL po peradresavimų; False -> nekartojama
+    `HttpError` (pvz. https -> http peradresavimas).
+    """
     hdrs = dict(DEFAULT_HEADERS)
     if headers:
         hdrs.update(headers)
     method = "POST" if data is not None else "GET"
+    limit = max_bytes or MAX_RESPONSE_BYTES
     own_client = client is None
     if own_client:
         client = httpx.Client(timeout=timeout, follow_redirects=True)
@@ -104,9 +128,18 @@ def fetch_json(
         attempt = 0
         while True:
             retry_after = None
+            body = b""
             try:
-                resp = client.request(method, url, params=params, data=data,
-                                      headers=hdrs, timeout=timeout)
+                with client.stream(method, url, params=params, data=data,
+                                   headers=hdrs, timeout=timeout) as resp:
+                    status = resp.status_code
+                    if status < 400:
+                        if url_check is not None and not url_check(str(resp.url)):
+                            raise HttpError(f"Neleistinas galutinis URL: {resp.url}",
+                                            status, url, retryable=False)
+                        body = _read_limited(resp, limit, url)
+                    else:
+                        retry_after = _parse_retry_after(resp.headers.get("Retry-After"))
             except (httpx.DecodingError, httpx.TooManyRedirects) as exc:
                 # Ne laikina klaida – kartoti beprasmiška.
                 raise HttpError(f"{type(exc).__name__}: {exc}", None, url,
@@ -114,15 +147,14 @@ def fetch_json(
             except httpx.RequestError as exc:  # timeout, ryšio, protokolo klaidos
                 err = HttpError(f"{type(exc).__name__}: {exc}", None, url)
             else:
-                if resp.status_code < 400:
-                    if len(resp.content) > MAX_RESPONSE_BYTES:
-                        raise HttpError("Per didelis atsakymas", resp.status_code, url)
+                if status < 400:
                     try:
-                        return resp.json()
-                    except (json.JSONDecodeError, ValueError) as exc:
-                        raise HttpError(f"Netinkamas JSON: {exc}", resp.status_code, url)
-                err = HttpError(f"HTTP {resp.status_code}", resp.status_code, url)
-                retry_after = _parse_retry_after(resp.headers.get("Retry-After"))
+                        return json.loads(body)
+                    except (ValueError, RecursionError) as exc:  # įsk. per gilų JSON
+                        raise HttpError(f"Netinkamas JSON: {type(exc).__name__}: "
+                                        f"{str(exc)[:200]}", status, url,
+                                        retryable=False) from None
+                err = HttpError(f"HTTP {status}", status, url)
             if not err.retryable or attempt >= retries:
                 raise err
             if retry_after is not None and retry_after > MAX_RETRY_AFTER:

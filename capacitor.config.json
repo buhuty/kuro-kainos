@@ -3,8 +3,7 @@
   "appName": "Kuro Sargas",
   "webDir": "frontend",
   "server": {
-    "androidScheme": "http",
-    "cleartext": true
+    "androidScheme": "http"
   },
   "android": {
     "allowMixedContent": false,

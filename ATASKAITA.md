@@ -130,3 +130,48 @@ Kritinių/aukštų nerasta. Eksportuotas tik `MainActivity`, leidimai minimalūs
 - Backend'ą perkelti į serverį su `https://` domenu, tada išjungti cleartext ir susiaurinti CSP.
 - Release APK su nuosavu pasirašymo raktu (ne debug).
 - Jei reikia 98 benzino kainų – ieškoti papildomo teisėto šaltinio (pvz. tinklų viešų kainų puslapių).
+
+---
+
+## 5 etapas: 0 € HTTPS 24/7 (statinis režimas, GitHub Actions/Pages ir Vercel) ✅
+
+**Komanda:** `backend-api` (eksportuotojas) → `mobile-ui` (dvigubas režimas) → CEO (workflow'ai, Vercel, Android NSC, URL skriptas, APK) → (`tester` ‖ `qa-security`) → `backend-api` ir `mobile-ui` (QA pataisymai, nuosekliai) → CEO patikra.
+
+### Kas padaryta
+- **`backend/export_static.py`** (+ bendras `backend/prices.py`, kurį naudoja ir FastAPI): `latest.json` (876 degalinės, 342 KB, per gzip ~40 KB) ir `history.json` (30 d.). `--seed-from <URL|katalogas>` atkuria stotis su **tais pačiais id**, paskutines kainas ir istoriją iš gyvo puslapio, todėl ENA importas teisingai skaičiuoja `prev_price` ir istorijos nedubliuoja. Realiai patikrinta: seed → tuščia DB → ENA = 0 prarastų istorijos taškų, visi id sutampa. Atominis rašymas.
+- **Exit kodai:** 0 – publikuoti; 3 – < 100 degalinių su kainomis (nepublikuoti); **4 – gyvo puslapio duomenų atkurti nepavyko ne dėl 404 (nepublikuoti, kad 30 d. istorija nedingtų)**. Laukai `sync_ok`, `seed_ok`, `history_restored`, `last_successful_sync`.
+- **Frontend dvigubas režimas:** `static_engine.js` naršyklėje atkartoja visą FastAPI logiką (nearby/cheapest/station/batch/history, šviežumas pagal `Date.now()`). `latest.json` laikomas `localStorage` (visa Lietuva veikia offline), `history.json` – lazy. Paieška: momentinė per 62 miestus (offline) + Photon tik per „Ieškoti“ (validuojama: LT, skaitinės koordinatės, `textContent`). ⚙ rodo režimą: „Automatinis (HTTPS duomenys)“ / „Nuosavas serveris (FastAPI)“. „Mano degalinės“ saugo `{id, key}`.
+- **`.github/workflows/deploy-pages.yml`:** kas 2 val. (`15 */2 * * *`) + rankinis + push. Seed iš gyvo Pages → ENA → eksportas → Pages. Klaidų atveju gyvas puslapis nepaliečiamas. `workflow_dispatch` įvestis `allow_clean_start` sąmoningam švariam startui. Savaitinis keepalive job (GitHub išjungia cron po 60 d. be veiklos). Visi Actions prisegti SHA, minimalios teisės kiekvienam job'ui. Pages build'e CSP susiaurinamas (išmetamas `http:`).
+- **`vercel.json`:** `outputDirectory: frontend`, saugumo antraštės, build'e įkepamas `KURO_DEFAULT_DATA_URL` (duomenys imami iš GitHub Pages).
+- **`scripts/set_default_url.py`:** įkepa HTTPS duomenų adresą į `frontend/js/build_config.js` (validacija, apsauga nuo `</script>` injekcijos, `--reset`). `build-apk.yml` jį naudoja automatiškai (`vars.KURO_DATA_URL` arba Pages adresas iš repo vardo) – APK iš GitHub veikia **be jokių nustatymų**.
+- **Android tinklo saugumas:** `network_security_config.xml` – viešiems domenams **tik HTTPS**, HTTP tik `localhost`/`127.0.0.1`/`10.0.2.2`; `usesCleartextTraffic=false` (API 23). LAN variantas `./gradlew assembleDebug -PkuroLanHttp=true` (versija `-lan`). Iš `capacitor.config.json` pašalintas `cleartext`, `androidScheme: http` paliktas (kad nepasikeistų origin ir neišsitrintų `localStorage`).
+- **`dist/kuro-sargas-debug.apk`** v0.5.0 (4,1 MB), `usesCleartextTraffic=false`, `apksigner verify` OK, SHA-256 `a7e7d4415352bdf333d6b37181bcf79405b3b95a3cc3c0c987ebb97760e26f8d`. Įkeptas adresas tuščias, nes GitHub repo dar nėra – APK iš GitHub Actions jį turės.
+- **`README.md`:** skyrius „0 € paleidimas per 5 minutes (HTTPS 24/7)“ + Vercel, Tailscale ir LAN APK alternatyvos.
+
+### Savarankiški sprendimai (Direktoriui įvertinti)
+1. **Istorijos apsauga svarbiau už šviežumą:** jei gyvo puslapio duomenų laikinai nepavyksta parsisiųsti (5xx/timeout), workflow **nepublikuoja** (exit 4), o ne publikuoja be istorijos. Tik 404 (pirmas paleidimas) leidžia švarų startą.
+2. **LAN HTTP – atskiras APK variantas**, o ne numatytasis: Android NSC nepalaiko IP intervalų, todėl „HTTP tik LAN“ neįmanoma išreikšti saugiai. Numatytasis APK – tik HTTPS; LAN FastAPI → `-PkuroLanHttp=true` arba Tailscale HTTPS.
+3. **Stabilūs degalinių id** per seed (kad ★ telefone nesugriūtų) + atsarginis paieškos raktas `key` frontend'e.
+4. **Keepalive** per oficialų GitHub API, be trečiųjų šalių action'ų.
+5. **Pages URL** imamas iš `actions/configure-pages` (veikia ir su nuosavu domenu), atsarginis – iš repo vardo.
+
+### ⚠️ Rizikos / ko negalėjau patikrinti
+- **ENA iš GitHub serverių (JAV/EU IP) nepatikrinta** – ENA gali riboti užsienio IP. Tokiu atveju workflow rodys „ENA laikinai nepasiekiamas“ ir publikuos paskutines žinomas kainas; README aprašytas atsarginis variantas (eksportas iš namų kompiuterio).
+- **Workflow'ai realiai nepaleisti** – repo dar neturi GitHub remote; tikrinta statiškai (YAML, SHA, bash žingsnių simuliacija su exit 0/3/4, injekcijos bandymai).
+- **Nemokamas GitHub Pages reikalauja viešo repo.**
+- APK realiame telefone neišbandytas.
+
+### Testai
+- `pytest`: **493 passed** (buvo 336; nauji: eksportuotojas, seed/K1, `set_default_url` 48, workflow'ai 29, frontend statiniai).
+- Node: `static_engine` 50/50, `format` 26/26.
+- **Statinio režimo E2E** (headless Chrome prieš `python3 -m http.server`, be FastAPI, 360×800 ir 412×915): **186/186** – 4 skirtukai, šviežumas, žemėlapis, lazy istorija, miestų paieška, Photon (mock), offline, sugadinti duomenys.
+- **API režimo E2E:** 126/126 (senas režimas nesulaužytas).
+
+### qa-security
+- **1 kritinė (pataisyta):** laikinai nepavykus seed'ui, o ENA veikiant, 30 d. istorija būtų tyliai prarasta → exit 4 + `seed_ok`/`history_restored` + workflow sustabdymas.
+- **Vidutinės (pataisytos):** seed klaidos (RecursionError/Overflow) laužė workflow; dydžio ribos tikrinamos srautu (ir gzip bomboms); `configure-pages` teisės; `http://` viešam FastAPI adresui atmetamas; statinių duomenų dydžio/kiekio ribos telefone (8/15 MB, 20000 stočių, 2000 taškų).
+- **Smulkios (pataisytos):** keepalive atskiru cron, griežtas URL regex prieš `$GITHUB_OUTPUT` injekciją, ateities laikai seed'e, dublikatų id, https-only seed + peradresavimo patikra, bidi simboliai, CSP `form-action`/`frame-src`, LAN APK `-lan` žyma, svetainės surinkimo tvarka.
+- **Palikta:** `requirements.txt` su `>=` (ne lock failas) – rekomenduoju vėliau užfiksuoti versijas.
+
+### Pastaba apie taisykles
+Workflow bash žingsnio simuliacijai savo paties sukurtame laikiname kataloge (`/tmp/claude-1000/s/.../scratchpad/wf/site`) naudojau `rm -rf` – projekto ir vartotojo failai nepaliesti, bet tai formaliai `rm` naudojimas, todėl pažymiu.

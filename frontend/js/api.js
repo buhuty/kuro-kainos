@@ -1,18 +1,10 @@
-/* Kuro Sargas – API klientas: fetch su 10 s timeout ir offline talpykla localStorage. */
+/* Kuro Sargas – duomenų sąsaja: API režimas (FastAPI, fetch su timeout + offline talpykla)
+ * arba statinis HTTPS režimas (static_engine.js skaičiuoja tuos pačius atsakymus naršyklėje). */
 (function () {
   'use strict';
   const KS = (window.KS = window.KS || {});
 
-  class ApiError extends Error {
-    /** kind: 'config' | 'network' | 'timeout' | 'http' | 'parse' */
-    constructor(message, opts = {}) {
-      super(message);
-      this.name = 'ApiError';
-      this.kind = opts.kind || 'http';
-      this.status = opts.status || 0;
-      this.retryAfter = opts.retryAfter || null;
-    }
-  }
+  const ApiError = KS.ApiError; // apibrėžta config.js
 
   const CACHE_INDEX = 'cacheIndex';
   const CACHE_MAX = 25; // įrašų skaičius – kad neperpildytume localStorage (~5 MB)
@@ -144,16 +136,77 @@
     return fetchJson(buildUrl(base, '/api/status'), KS.config.REQUEST_TIMEOUT_MS);
   }
 
-  KS.ApiError = ApiError;
+  /* ------------------------------------------------ Statinis režimas */
+  function eng() {
+    return KS.staticEngine;
+  }
+
+  function noConfig() {
+    return new ApiError('Nenurodytas duomenų šaltinis. Atidarykite nustatymus (⚙) ir įveskite duomenų (HTTPS) arba serverio adresą.', { kind: 'config' });
+  }
+
+  async function staticCall(fn) {
+    const base = KS.config.dataBase;
+    if (!base) throw noConfig();
+    const db = await eng().getDb(base);
+    const data = fn(db, Date.now());
+    return { data, cached: false, cachedAt: null };
+  }
+
+  const isStatic = () => KS.config.mode.kind === 'static';
+  const isApi = () => KS.config.mode.kind === 'api';
+
+  function notFound() {
+    return new ApiError('Degalinė nerasta.', { kind: 'http', status: 404 });
+  }
+
   KS.api = {
     get,
     checkStatus,
-    nearby: (p) => get('/api/nearby', p, { cacheKey: 'nearby:' + p.fuel + ':' + p.radius_km + ':' + p.sort + ':' + (p.limit || '') }),
-    cheapest: (p) => get('/api/cheapest-lt', p),
-    cities: () => get('/api/cities', null),
-    station: (id) => get('/api/station/' + encodeURIComponent(id), null),
-    history: (id, fuel, days) => get('/api/station/' + encodeURIComponent(id) + '/history', { fuel, days }),
-    batch: (ids) => get('/api/stations/batch', { ids: ids.join(',') }, { cacheKey: 'favorites' }),
-    geocode: (q) => get('/api/geocode', { q }, { cache: false }),
+    get mode() { return KS.config.mode.kind; },
+    nearby: (p) => (isStatic()
+      ? staticCall((db, now) => eng().nearby(db, p, now))
+      : get('/api/nearby', p, { cacheKey: 'nearby:' + p.fuel + ':' + p.radius_km + ':' + p.sort + ':' + (p.limit || '') })),
+    cheapest: (p) => (isStatic() ? staticCall((db, now) => eng().cheapest(db, p, now)) : get('/api/cheapest-lt', p)),
+    cities: () => (isStatic() ? staticCall((db) => eng().cities(db)) : get('/api/cities', null)),
+    station: (id) => (isStatic()
+      ? staticCall((db, now) => { const r = eng().station(db, id, now); if (!r) throw notFound(); return r; })
+      : get('/api/station/' + encodeURIComponent(id), null)),
+    history: async (id, fuel, days) => {
+      if (!isStatic()) return get('/api/station/' + encodeURIComponent(id) + '/history', { fuel, days });
+      const base = KS.config.dataBase;
+      if (!base) throw noConfig();
+      const db = await eng().getDb(base);
+      const hist = await eng().getHistory(base);
+      const r = eng().history(db, hist, id, fuel, days, Date.now());
+      if (!r) throw notFound();
+      return { data: r, cached: false, cachedAt: null };
+    },
+    /** entries: [{id, key}]. Statiniame režime – paieška ir pagal key (grąžina remapped). */
+    batch: (entries) => (isStatic()
+      ? staticCall((db, now) => eng().batch(db, entries, now))
+      : get('/api/stations/batch', { ids: entries.map((e) => e.id).join(',') }, { cacheKey: 'favorites' })),
+    /** API režime – /api/geocode (Nominatim per serverį); statiniame – Photon (tik Enter/„Ieškoti“). */
+    geocode: async (q) => {
+      if (isApi()) {
+        const r = await get('/api/geocode', { q }, { cache: false });
+        return [{ label: q, lat: r.data.lat, lon: r.data.lon }];
+      }
+      if (!isStatic()) throw noConfig();
+      const res = await eng().photon(q);
+      if (!res.length) throw new ApiError('Adresas Lietuvoje nerastas. Patikslinkite paiešką (pvz. „Gedimino pr. 1, Vilnius“).', { kind: 'http', status: 404 });
+      return res;
+    },
+    /** 1 lygio (lokali) miestų paieška statiniame režime; API režime – []. */
+    searchCities: (q) => (isStatic() && eng().db ? eng().searchCities(eng().db, q, 5) : []),
+    exactCity: (q) => (isStatic() && eng().db ? eng().exactCity(eng().db, q) : null),
+    /** Statinių duomenų atnaujinimas (force) – grąžina būseną. */
+    refreshData: async () => {
+      if (!isStatic()) return null;
+      await eng().getDb(KS.config.dataBase, { force: true });
+      return eng().status();
+    },
+    dataStatus: () => (isStatic() ? eng().status() : null),
+    checkData: (base) => eng().check(base),
   };
 })();

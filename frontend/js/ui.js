@@ -74,28 +74,58 @@
   }
 
   /* ------------------------------------------------------------ Mėgstamos */
+  /* ks.favorites: [{id, key}] (senas formatas [id] – suderinamas). key – stabilus OSM
+   * raktas (pvz. „node/123“), nes statiniame režime DB id po naujo eksporto gali pasikeisti. */
   const favs = {
-    list() {
+    MAX: 50,
+    entries() {
       const v = KS.store.get('favorites', []);
-      return Array.isArray(v) ? v.filter((x) => Number.isSafeInteger(x) && x > 0) : [];
+      if (!Array.isArray(v)) return [];
+      const out = [];
+      const seen = new Set();
+      v.forEach((x) => {
+        const id = typeof x === 'object' && x ? x.id : x;
+        if (!Number.isSafeInteger(id) || id < 1 || seen.has(id)) return;
+        seen.add(id);
+        const key = typeof x === 'object' && x && typeof x.key === 'string' && x.key.length <= 80 ? x.key : null;
+        out.push({ id, key });
+      });
+      return out;
+    },
+    list() {
+      return this.entries().map((e) => e.id);
     },
     has(id) {
       return this.list().indexOf(id) !== -1;
     },
-    MAX: 50,
+    save(entries) {
+      KS.store.set('favorites', entries.slice(0, this.MAX));
+    },
     /** Grąžina true (įtraukta), false (pašalinta) arba null (pasiektas limitas). */
-    toggle(id) {
-      const l = this.list();
-      const i = l.indexOf(id);
+    toggle(station) {
+      const id = station.id;
+      const l = this.entries();
+      const i = l.findIndex((e) => e.id === id);
       if (i === -1) {
         if (l.length >= this.MAX) return null;
-        l.unshift(id);
+        l.unshift({ id, key: typeof station.key === 'string' ? station.key : null });
       } else {
         l.splice(i, 1);
       }
-      KS.store.set('favorites', l);
+      this.save(l);
       document.dispatchEvent(new CustomEvent('ks:favs', { detail: { id, on: i === -1 } }));
       return i === -1;
+    },
+    /** Statiniame režime rastos pagal key degalinės – atnaujinami id. */
+    remap(list) {
+      if (!Array.isArray(list) || !list.length) return;
+      const l = this.entries();
+      list.forEach((r) => {
+        const e = l.find((x) => x.id === r.from);
+        if (e && Number.isSafeInteger(r.to)) { e.id = r.to; if (r.key) e.key = r.key; }
+      });
+      const seen = new Set();
+      this.save(l.filter((e) => (seen.has(e.id) ? false : seen.add(e.id))));
     },
   };
 
@@ -118,7 +148,7 @@
     render();
     btn.addEventListener('click', (e) => {
       e.stopPropagation();
-      const on = favs.toggle(id);
+      const on = favs.toggle(station);
       if (on === null) toast('Daugiausia ' + favs.MAX + ' degalinių. Pašalinkite kurią nors iš „Mano degalinės“.');
       else toast(on ? '★ Įtraukta į „Mano degalinės“' : 'Pašalinta iš „Mano degalinės“');
     });
@@ -247,10 +277,10 @@
   function errorState(err, onRetry) {
     const isApi = err instanceof KS.ApiError;
     const msg = isApi && err.message ? err.message : 'Nenumatyta klaida. Bandykite dar kartą.';
-    const title = isApi && err.kind === 'config' ? 'Nenurodytas serverio adresas' : 'Nepavyko įkelti duomenų';
+    const title = isApi && err.kind === 'config' ? 'Nenurodytas duomenų šaltinis' : 'Nepavyko įkelti duomenų';
     const actions = [];
     if (onRetry) actions.push(el('button', { class: 'btn btn-primary', text: 'Bandyti dar kartą', attrs: { type: 'button' }, on: { click: onRetry } }));
-    if (err && (err.kind === 'config' || err.kind === 'network' || err.kind === 'parse' || err.status === 404)) {
+    if (err && (err.kind === 'config' || err.kind === 'network' || err.kind === 'parse' || err.kind === 'data' || err.status === 404)) {
       actions.push(el('button', { class: 'btn btn-secondary', text: '⚙ Nustatymai', attrs: { type: 'button' }, on: { click: () => KS.app && KS.app.openSettings() } }));
     }
     return stateBox('error', title, msg, actions);

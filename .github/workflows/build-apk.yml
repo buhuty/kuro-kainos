@@ -13,6 +13,7 @@ on:
       - "package.json"
       - "package-lock.json"
       - "capacitor.config.json"
+      - "scripts/set_default_url.py"
       - ".github/workflows/build-apk.yml"
   pull_request:
     paths:
@@ -21,6 +22,8 @@ on:
       - "package.json"
       - "package-lock.json"
       - "capacitor.config.json"
+      - "scripts/set_default_url.py"
+      - ".github/workflows/build-apk.yml"
 
 permissions:
   contents: read
@@ -57,6 +60,22 @@ jobs:
 
       - name: npm ci
         run: npm ci
+
+      - name: Įkepti numatytąjį HTTPS duomenų adresą
+        env:
+          VAR_URL: ${{ vars.KURO_DATA_URL }}
+        run: |
+          owner="${GITHUB_REPOSITORY_OWNER,,}"
+          repo="${GITHUB_REPOSITORY#*/}"
+          if [ -n "$VAR_URL" ]; then
+            url="${VAR_URL%/}"
+          elif [ "${repo,,}" = "${owner}.github.io" ]; then
+            url="https://${owner}.github.io/data"
+          else
+            url="https://${owner}.github.io/${repo}/data"
+          fi
+          echo "APK numatytasis duomenų adresas: $url"
+          KURO_DEFAULT_DATA_URL="$url" python3 scripts/set_default_url.py
 
       - name: Capacitor sync
         run: npx cap sync android

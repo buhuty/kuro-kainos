@@ -170,6 +170,37 @@ h1, h2, h3, p { margin: 0; }
   border-bottom: 1px solid var(--border);
 }
 .status-text { flex: 1; min-width: 0; }
+.status-banner.info {
+  background: var(--surface-2); color: var(--muted); font-weight: 600; font-size: .82rem;
+  padding: 2px 12px;
+}
+.status-banner.info .link-btn { color: var(--primary); }
+
+/* Paieškos pasiūlymai (miestai / Photon rezultatai) */
+.suggest {
+  display: grid; gap: 2px; background: var(--surface); border: 1px solid var(--border);
+  border-radius: 12px; padding: 4px; min-width: 0;
+}
+.suggest-title { font-size: .82rem; color: var(--muted); font-weight: 700; padding: 6px 10px 2px; }
+.suggest-item {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  min-height: 48px; padding: 8px 10px; border: 0; border-radius: 8px;
+  background: transparent; color: var(--text); text-align: left; min-width: 0;
+}
+.suggest-item:active, .suggest-item:hover { background: var(--surface-2); }
+.suggest-label { font-weight: 700; overflow-wrap: anywhere; min-width: 0; }
+.suggest-sub { flex: none; color: var(--muted); font-size: .82rem; }
+
+/* Režimo indikatorius nustatymuose */
+.mode-box {
+  display: grid; gap: 2px; margin-bottom: 14px; padding: 10px 12px;
+  border-radius: 12px; background: var(--primary-soft); color: var(--text); font-size: .92rem;
+}
+.mode-box.none { background: var(--stale-bg); color: var(--stale-fg); }
+.mode-label { color: var(--muted); font-size: .82rem; }
+.mode-box.none .mode-label { color: inherit; }
+.mode-where { color: var(--muted); font-size: .82rem; overflow-wrap: anywhere; }
+.settings-form + .settings-form { margin-top: 14px; }
 .link-btn {
   border: 0; background: none; padding: 8px 4px; min-height: 48px;
   color: var(--primary); font-weight: 700; text-decoration: underline;

@@ -284,7 +284,9 @@ async def scenario_viewport(browser_port: int, base: str, w: int, h: int):
         await t.js("document.querySelector('#sheet .fav-btn').click(); true")
         await asyncio.sleep(0.3)
         favs = await t.js("JSON.parse(localStorage.getItem('ks.favorites') || '[]')")
-        check(f"[{vp}] ★ išsaugo localStorage (ks.favorites)", favs == [sid], f"favorites={favs} id={sid}")
+        # 5 etapas: [{id, key}] (senas formatas [id] taip pat suderinamas)
+        fav_ids = [f.get("id") if isinstance(f, dict) else f for f in favs]
+        check(f"[{vp}] ★ išsaugo localStorage (ks.favorites)", fav_ids == [sid], f"favorites={favs} id={sid}")
         pressed = await t.js("document.querySelector('#sheet .fav-btn').getAttribute('aria-pressed')")
         check(f"[{vp}] ★ mygtukas pažymėtas", pressed == "true", str(pressed))
         await t.js("document.getElementById('sheet-close').click(); true")

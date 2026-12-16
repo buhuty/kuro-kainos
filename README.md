@@ -9,6 +9,50 @@ Android programėlė Lietuvos vairuotojams: artimiausios ir pigiausios degalinė
 
 ---
 
+## 0. 0 € paleidimas per 5 minutes (HTTPS 24/7) ⭐
+
+Nereikia nei VPS, nei domeno, nei įjungto kompiuterio. GitHub Actions kas 2 val. surenka kainas, o GitHub Pages jas nemokamai pateikia per `https://`. Programėlė visus skaičiavimus (atstumą, rūšiavimą, šviežumą) atlieka pačiame telefone.
+
+1. **Sukurkite GitHub repo** (github.com → New repository, pvz. `kuro-sargas`). Repo turi būti **Public**: nemokamas GitHub Pages veikia tik su viešais repo.
+2. **Įkelkite kodą** (iš šio katalogo):
+   ```bash
+   git remote add origin https://github.com/<VARDAS>/kuro-sargas.git
+   git push -u origin master
+   ```
+3. **Įjunkite Pages:** repo → *Settings → Pages → Build and deployment → Source: **GitHub Actions***.
+4. **Paleiskite pirmą kartą:** *Actions → Deploy Pages → Run workflow* (~1–2 min.). Toliau jis veiks pats kas 2 val.
+5. **Jūsų nuoroda:** `https://<vardas>.github.io/kuro-sargas/`. Atidarykite ją telefono Chrome. GPS veikia, nes tai HTTPS. Per meniu ⋮ → „Pridėti prie pagrindinio ekrano“ programėlę galima įsidėti kaip PWA.
+6. **APK su įkeptu adresu:** *Actions → Build APK → Run workflow* → atsisiųskite `kuro-sargas-debug-apk` iš „Artifacts“. Įdiegtas APK iškart rodo kainas, nustatymų ⚙ keisti nereikia. Adresas nustatomas automatiškai iš repo vardo. Kitam adresui nustatykite *Settings → Secrets and variables → Actions → Variables* → `KURO_DATA_URL`.
+
+Vietinis APK su įkeptu adresu:
+```bash
+KURO_DEFAULT_DATA_URL=https://<vardas>.github.io/kuro-sargas/data python3 scripts/set_default_url.py
+npx cap sync android && (cd android && ./gradlew assembleDebug --no-daemon)
+python3 scripts/set_default_url.py --reset   # grąžinti repo numatytąjį
+```
+
+**Kaip tai veikia:** `backend/export_static.py --sync --seed-from <gyvas puslapis>/data` atkuria ankstesnę 30 d. istoriją iš gyvo puslapio, surenka naujas ENA kainas ir sugeneruoja `data/latest.json` (~340 KB, per gzip ~40 KB) bei `data/history.json`. Jei ENA nepasiekiamas, gyvas puslapis **neperrašomas** tuščiais duomenimis: rodomos paskutinės žinomos kainos ir įspėjimas.
+
+**Žinotina:**
+- GitHub cron gali vėluoti 5–30 min. Tai normalu.
+- GitHub išjungia tvarkaraštinius workflow po 60 d. be veiklos repo. Workflow pats kartą per savaitę save „pažadina“ (keepalive job).
+- ENA serveris gali riboti užklausas iš ne Lietuvos IP (GitHub serveriai yra JAV ir Europoje). Jei *Deploy Pages* nuolat rodo „ENA laikinai nepasiekiamas“, eksportą galima leisti savo kompiuteryje: `python -m backend.export_static --out frontend/data --sync --seed-from https://<vardas>.github.io/kuro-sargas/data`. Tada sugeneruotus failus reikia įkelti į Pages arba Vercel.
+
+### Vercel alternatyva (`*.vercel.app`)
+vercel.com → *Add New Project* → importuokite repo. `vercel.json` jau paruoštas (`outputDirectory: frontend`). *Settings → Environment Variables* nustatykite `KURO_DEFAULT_DATA_URL=https://<vardas>.github.io/kuro-sargas/data`. Vercel rodys sąsają, o duomenys bus imami iš GitHub Pages (CORS leidžiamas).
+
+### Tailscale alternatyva (gyvas FastAPI savo kompiuteryje)
+Įdiekite [Tailscale](https://tailscale.com) kompiuteryje ir telefone (tame pačiame tailnet). Paleiskite backend'ą (1 skyrius) ir `tailscale serve --bg 8000`. Gausite `https://<kompiuteris>.<tailnet>.ts.net`, kurį reikia įvesti programėlėje: ⚙ → „Nuosavas serveris (FastAPI)“. Veikia per HTTPS, bet tik kol kompiuteris įjungtas.
+
+### Tinklo saugumas APK
+Numatytasis APK jungiasi **tik per HTTPS** (išskyrus `localhost`), todėl jis saugus ir viešame Wi-Fi. Jei norite jungtis prie FastAPI vietiniame tinkle per `http://192.168.x.x:8000`, surinkite LAN variantą:
+```bash
+cd android && ./gradlew assembleDebug --no-daemon -PkuroLanHttp=true
+```
+LAN variantas leidžia nešifruotą HTTP visiems adresams, todėl jį naudokite tik namuose.
+
+---
+
 ## 1. Backend paleidimas (kompiuteryje / serveryje)
 
 Reikia Python 3.10+.
@@ -62,8 +106,8 @@ python3 -m venv .venv
 ## 2. Serverio adreso nustatymas programėlėje
 
 1. Sužinokite kompiuterio IP vietiniame tinkle: `hostname -I` (Linux) arba `ipconfig` (Windows), pvz. `192.168.1.10`.
-2. Telefonas turi būti **tame pačiame Wi-Fi** (arba naudokite viešą domeną / VPS).
-3. Programėlėje spauskite **⚙** (viršuje dešinėje) → laukas „Serverio adresas“ → įveskite `http://192.168.1.10:8000` → **„Tikrinti ryšį“** → **„Išsaugoti“**.
+2. Telefonas turi būti **tame pačiame Wi-Fi** (arba naudokite viešą domeną / VPS / Tailscale). ⚠️ Numatytasis APK leidžia tik HTTPS – LAN `http://` serveriui reikia APK su `-PkuroLanHttp=true` (žr. 0 skyrių) arba Tailscale HTTPS.
+3. Programėlėje spauskite **⚙** (viršuje dešinėje) → laukas „Nuosavas serveris (FastAPI)“ → įveskite `http://192.168.1.10:8000` → **„Tikrinti ryšį“** → **„Išsaugoti“**.
 4. Jei nepavyksta: patikrinkite, ar kompiuterio ugniasienė leidžia 8000 prievadą (`sudo ufw allow 8000/tcp`, jei naudojamas ufw).
 
 Atidarius sąsają tiesiai iš serverio (`http://IP:8000/` naršyklėje), adresas nustatomas automatiškai.

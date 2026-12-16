@@ -84,7 +84,7 @@ def _is_remote(url: str) -> bool:
 # --------------------------------------------------------------------------
 def test_js_files_present():
     names = {p.name for p in JS_FILES}
-    assert {"config.js", "format.js", "api.js", "ui.js", "map.js", "app.js"} <= names
+    assert {"build_config.js", "config.js", "format.js", "static_engine.js", "api.js", "ui.js", "map.js", "app.js"} <= names
 
 
 @needs_node
@@ -100,6 +100,14 @@ def test_node_check_vendor_leaflet():
     assert leaflet.is_file()
     r = subprocess.run([NODE, "--check", str(leaflet)], capture_output=True, text=True, timeout=30)
     assert r.returncode == 0, r.stderr
+
+
+@needs_node
+def test_static_engine_unit_tests():
+    r = subprocess.run([NODE, str(ROOT / "tests" / "js" / "static_engine.test.mjs")],
+                       capture_output=True, text=True, timeout=60, cwd=ROOT)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "0 nepavyko" in r.stdout
 
 
 @needs_node
@@ -331,3 +339,62 @@ def test_no_path_traversal(client):
         r = client.get(p)
         assert r.status_code in (400, 404), p
         assert "create_app" not in r.text
+
+
+
+# --------------------------------------------------------------------------
+# 5 etapas: QA (serverio adreso validacija, CSP)
+# --------------------------------------------------------------------------
+def _run_config(body: str) -> subprocess.CompletedProcess:
+    cfg = (JS_DIR / "config.js").read_text(encoding="utf-8")
+    prelude = ("globalThis.window = {location: {protocol: 'http:', hostname: 'localhost', port: '', "
+               "origin: 'http://localhost', href: 'http://localhost/'}}; "
+               "globalThis.localStorage = {getItem: () => null, setItem() {}, removeItem() {}};\n")
+    return subprocess.run([NODE, "-e", prelude + cfg + "\nconst c = window.KS.config;\n" + body],
+                          capture_output=True, text=True, timeout=30)
+
+
+@needs_node
+def test_api_base_http_only_for_local_networks():
+    r = _run_config("""
+const ok = ['http://192.168.1.10:8000', 'http://10.0.0.5:8000/', 'http://172.20.1.1', 'http://100.101.102.103:8000',
+  'http://localhost:8000', 'http://127.0.0.1:8000/api', 'http://kompiuteris.local:8000', 'https://kuras.example.lt'];
+const bad = ['http://kuras.example.lt', 'http://8.8.8.8:8000', 'http://172.32.0.1', 'http://100.128.0.1', 'ftp://x', 'javascript:alert(1)'];
+const res = {ok: ok.map((u) => c.normalizeApiBase(u).ok), bad: bad.map((u) => c.normalizeApiBase(u))};
+console.log(JSON.stringify(res));
+const pass = res.ok.every(Boolean) && res.bad.every((x) => !x.ok)
+  && /https:\\/\\//.test(c.normalizeApiBase('http://kuras.example.lt').error)
+  && c.normalizeApiBase('http://127.0.0.1:8000/api').value === 'http://127.0.0.1:8000';
+process.exit(pass ? 0 : 1);
+""")
+    assert r.returncode == 0, r.stdout + r.stderr
+
+
+def _csp(html: str) -> str:
+    m = re.search(r'http-equiv="Content-Security-Policy" content="([^"]+)"', html)
+    assert m, "CSP <meta> nerasta"
+    return m.group(1)
+
+
+def test_csp_directives(html):
+    csp = {d.split()[0]: d.split()[1:] for d in (x.strip() for x in _csp(html).split(";")) if d}
+    assert csp["connect-src"] == ["'self'", "http:", "https:"]
+    assert csp["form-action"] == ["'none'"]
+    assert csp["frame-src"] == ["'none'"]
+    assert csp["object-src"] == ["'none'"] and csp["base-uri"] == ["'none'"]
+    assert csp["script-src"] == ["'self'"]
+
+
+def test_pages_workflow_sed_strips_http_from_connect_src(tmp_path, html):
+    """deploy-pages.yml sed komanda (kopijoje) pašalina http: iš connect-src."""
+    sed = shutil.which("sed")
+    if not sed:
+        pytest.skip("nėra sed")
+    copy = tmp_path / "index.html"
+    copy.write_text(html, encoding="utf-8")
+    r = subprocess.run([sed, "-E", "-i", r's/(connect-src[^;"]*) http:([ ;"])/\1\2/', str(copy)],
+                       capture_output=True, text=True, timeout=30)
+    assert r.returncode == 0, r.stderr
+    csp = _csp(copy.read_text(encoding="utf-8"))
+    assert "connect-src 'self' https:;" in csp, csp
+    assert not re.search(r'connect-src[^;"]* http:[ ;"]', csp)
