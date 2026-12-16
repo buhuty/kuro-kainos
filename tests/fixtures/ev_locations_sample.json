@@ -1,0 +1,1985 @@
+{
+ "timestamp": "2026-12-16T15:29:35Z",
+ "status_code": 1000,
+ "status_message": "Success",
+ "_fixture_note": "Real Via Lietuva OCPI 2.3.0 /locations records (CC BY 4.0), evses trimmed to <=4; ids 999998 (free) and 999999 (publish=false) are synthetic test-only additions. Real X-Total-Count was 3332 (1976 published).",
+ "data": [
+  {
+   "country_code": "LT",
+   "party_id": "IBG",
+   "id": 15544,
+   "publish": true,
+   "name": "Alauša / Laisvės pr. 125A | Inbalance grid",
+   "address": "Laisvės pr. 125A",
+   "city": "Vilnius",
+   "country": "LTU",
+   "coordinates": {
+    "latitude": "54.7276050",
+    "longitude": "25.2347160"
+   },
+   "parking_type": null,
+   "evses": [
+    {
+     "uid": 67437,
+     "evse_id": "IBG-E-UN2R-A",
+     "status": "AVAILABLE",
+     "capabilities": [],
+     "connectors": [
+      {
+       "id": 705375,
+       "standard": "IEC_62196_T2",
+       "format": "CABLE",
+       "power_type": "AC_1_PHASE",
+       "voltage": 230,
+       "amperage": 32,
+       "max_electric_power": 22000,
+       "tariff_ids": [
+        "23eb6254-c31a-11f1-b9e3-0a58a9feac2a"
+       ],
+       "terms_and_conditions": null,
+       "capabilities": [],
+       "last_updated": "2026-07-31T12:08:03"
+      }
+     ],
+     "physical_reference": "7727",
+     "parking_restrictions": [],
+     "parking": [],
+     "last_updated": "2026-12-16T17:03:14"
+    },
+    {
+     "uid": 67438,
+     "evse_id": "IBG-E-AYWT-A",
+     "status": "AVAILABLE",
+     "capabilities": [],
+     "connectors": [
+      {
+       "id": 705376,
+       "standard": "IEC_62196_T2",
+       "format": "CABLE",
+       "power_type": "AC_1_PHASE",
+       "voltage": 230,
+       "amperage": 32,
+       "max_electric_power": 22000,
+       "tariff_ids": [
+        "23eb6254-c31a-11f1-b9e3-0a58a9feac2a"
+       ],
+       "terms_and_conditions": null,
+       "capabilities": [],
+       "last_updated": "2026-07-31T12:08:03"
+      }
+     ],
+     "physical_reference": "7728",
+     "parking_restrictions": [],
+     "parking": [],
+     "last_updated": "2026-12-16T16:36:49"
+    }
+   ],
+   "parking_places": [],
+   "directions": [],
+   "operator": {
+    "name": "In Balance grid, UAB",
+    "website": "www.inbalancegrid.lt"
+   },
+   "owner": {
+    "name": "In Balance grid, UAB",
+    "website": "www.inbalancegrid.lt"
+   },
+   "facilities": [],
+   "time_zone": "Europe/Vilnius",
+   "charging_when_closed": true,
+   "images": [],
+   "energy_mix": [],
+   "last_updated": "2026-12-16T17:03:14"
+  },
+  {
+   "country_code": "LT",
+   "party_id": "IGN",
+   "id": 2844,
+   "publish": true,
+   "name": "Moonplay",
+   "address": "Viršuliškių skg. 28, Vilnius, Lithuania",
+   "city": "Vilnius",
+   "country": "LTU",
+   "coordinates": {
+    "latitude": "54.7022990",
+    "longitude": "25.2138140"
+   },
+   "parking_type": null,
+   "evses": [
+    {
+     "uid": 69567,
+     "evse_id": "IGN-E-ITC9-A",
+     "status": "AVAILABLE",
+     "capabilities": [
+      "REMOTE_START_STOP_CAPABLE",
+      "RFID_READER"
+     ],
+     "connectors": [
+      {
+       "id": 707508,
+       "standard": "CHADEMO",
+       "format": "CABLE",
+       "power_type": "DC",
+       "voltage": 400,
+       "amperage": 112,
+       "max_electric_power": 45000,
+       "tariff_ids": [
+        "5"
+       ],
+       "terms_and_conditions": null,
+       "capabilities": [],
+       "last_updated": "2026-09-11T15:31:29"
+      }
+     ],
+     "physical_reference": "1027-01",
+     "parking_restrictions": [],
+     "parking": [],
+     "last_updated": "2026-12-16T16:22:36"
+    },
+    {
+     "uid": 69568,
+     "evse_id": "IGN-E-ITC9-B",
+     "status": "AVAILABLE",
+     "capabilities": [
+      "REMOTE_START_STOP_CAPABLE",
+      "RFID_READER"
+     ],
+     "connectors": [
+      {
+       "id": 707509,
+       "standard": "IEC_62196_T2_COMBO",
+       "format": "CABLE",
+       "power_type": "DC",
+       "voltage": 400,
+       "amperage": 112,
+       "max_electric_power": 45000,
+       "tariff_ids": [
+        "5"
+       ],
+       "terms_and_conditions": null,
+       "capabilities": [],
+       "last_updated": "2026-09-11T15:31:29"
+      }
+     ],
+     "physical_reference": "1027-02",
+     "parking_restrictions": [],
+     "parking": [],
+     "last_updated": "2026-12-16T16:22:36"
+    },
+    {
+     "uid": 69569,
+     "evse_id": "IGN-E-ITC9-C",
+     "status": "CHARGING",
+     "capabilities": [
+      "REMOTE_START_STOP_CAPABLE",
+      "RFID_READER"
+     ],
+     "connectors": [
+      {
+       "id": 707510,
+       "standard": "IEC_62196_T2",
+       "format": "CABLE",
+       "power_type": "AC_1_PHASE",
+       "voltage": 230,
+       "amperage": 62,
+       "max_electric_power": 43000,
+       "tariff_ids": [
+        "4"
+       ],
+       "terms_and_conditions": null,
+       "capabilities": [],
+       "last_updated": "2026-09-11T15:31:29"
+      }
+     ],
+     "physical_reference": "1027-03",
+     "parking_restrictions": [],
+     "parking": [],
+     "last_updated": "2026-12-16T17:08:34"
+    }
+   ],
+   "parking_places": [],
+   "directions": [],
+   "operator": {
+    "name": "Ignitis, UAB",
+    "website": "ignitison.lt"
+   },
+   "owner": {
+    "name": "Ignitis ON",
+    "website": "ignitison.lt"
+   },
+   "facilities": [],
+   "time_zone": "Europe/Vilnius",
+   "opening_times": {
+    "twentyfourseven": true
+   },
+   "charging_when_closed": true,
+   "images": [],
+   "energy_mix": [],
+   "last_updated": "2026-12-16T16:47:19"
+  },
+  {
+   "country_code": "LT",
+   "party_id": "ETR",
+   "id": 15563,
+   "publish": true,
+   "name": "PLTVILMO27_EDLT-153",
+   "address": "Molėtų plentas 27A",
+   "city": "Vilnius",
+   "country": "LTU",
+   "coordinates": {
+    "latitude": "54.7675840",
+    "longitude": "25.2723450"
+   },
+   "parking_type": "ON_STREET",
+   "evses": [
+    {
+     "uid": 67700,
+     "evse_id": "ETR-E-318H-A",
+     "status": "INOPERATIVE",
+     "capabilities": [
+      "REMOTE_START_STOP_CAPABLE",
+      "RESERVABLE",
+      "RFID_READER",
+      "UNLOCK_CAPABLE"
+     ],
+     "connectors": [
+      {
+       "id": 705638,
+       "standard": "IEC_62196_T2_COMBO",
+       "format": "CABLE",
+       "power_type": "DC",
+       "voltage": 1000,
+       "amperage": 500,
+       "max_electric_power": 300000,
+       "tariff_ids": [
+        "e646ae6ae8a9c82053aec0cedabbe9dc"
+       ],
+       "terms_and_conditions": null,
+       "capabilities": [],
+       "last_updated": "2026-08-12T16:15:17"
+      }
+     ],
+     "physical_reference": "PLTVILMO27002CCS",
+     "parking_restrictions": [],
+     "parking": [],
+     "last_updated": "2026-12-16T15:38:15"
+    },
+    {
+     "uid": 67701,
+     "evse_id": "ETR-E-V7L3-A",
+     "status": "AVAILABLE",
+     "capabilities": [
+      "REMOTE_START_STOP_CAPABLE",
+      "RESERVABLE",
+      "RFID_READER",
+      "UNLOCK_CAPABLE"
+     ],
+     "connectors": [
+      {
+       "id": 705639,
+       "standard": "IEC_62196_T2_COMBO",
+       "format": "CABLE",
+       "power_type": "DC",
+       "voltage": 1000,
+       "amperage": 500,
+       "max_electric_power": 300000,
+       "tariff_ids": [
+        "e646ae6ae8a9c82053aec0cedabbe9dc"
+       ],
+       "terms_and_conditions": null,
+       "capabilities": [],
+       "last_updated": "2026-08-12T16:15:17"
+      }
+     ],
+     "physical_reference": "PLTVILMO27001CCS",
+     "parking_restrictions": [],
+     "parking": [],
+     "last_updated": "2026-12-16T15:38:22"
+    }
+   ],
+   "parking_places": [],
+   "directions": [],
+   "operator": {
+    "name": "Elektrum Lietuva, UAB",
+    "website": "www.elektrum.lt/lt/elektrum-drive"
+   },
+   "owner": {
+    "name": "Elektrum Drive",
+    "website": "www.elektrum.lt/lt/elektrum-drive"
+   },
+   "facilities": [],
+   "time_zone": "Europe/Vilnius",
+   "opening_times": {
+    "twentyfourseven": false,
+    "regular_hours": []
+   },
+   "charging_when_closed": true,
+   "images": [],
+   "energy_mix": [],
+   "last_updated": "2026-12-16T15:38:22"
+  },
+  {
+   "country_code": "LT",
+   "party_id": "ION",
+   "id": 498,
+   "publish": true,
+   "name": "IONITY GmbH IONITY Garliava",
+   "address": "Baltijos g. 1",
+   "city": "Mastaičiai",
+   "country": "LTU",
+   "coordinates": {
+    "latitude": "54.8190960",
+    "longitude": "23.8575150"
+   },
+   "parking_type": "PARKING_LOT",
+   "evses": [
+    {
+     "uid": 20561,
+     "evse_id": "ION-E-E3UA-C",
+     "status": "AVAILABLE",
+     "capabilities": [
+      "REMOTE_START_STOP_CAPABLE",
+      "RFID_READER"
+     ],
+     "connectors": [
+      {
+       "id": 655970,
+       "standard": "IEC_62196_T2_COMBO",
+       "format": "CABLE",
+       "power_type": "DC",
+       "voltage": 920,
+       "amperage": 500,
+       "max_electric_power": 250000,
+       "tariff_ids": [
+        "2e0396348ab8f604ba5999a064dc3a0f"
+       ],
+       "terms_and_conditions": null,
+       "capabilities": [],
+       "last_updated": "2025-09-08T10:40:05"
+      }
+     ],
+     "physical_reference": "03",
+     "parking_restrictions": [],
+     "parking": [],
+     "last_updated": "2026-12-16T16:46:18"
+    },
+    {
+     "uid": 20562,
+     "evse_id": "ION-E-E3UA-D",
+     "status": "AVAILABLE",
+     "capabilities": [
+      "REMOTE_START_STOP_CAPABLE",
+      "RFID_READER"
+     ],
+     "connectors": [
+      {
+       "id": 655971,
+       "standard": "IEC_62196_T2_COMBO",
+       "format": "CABLE",
+       "power_type": "DC",
+       "voltage": 920,
+       "amperage": 500,
+       "max_electric_power": 350000,
+       "tariff_ids": [
+        "2e0396348ab8f604ba5999a064dc3a0f"
+       ],
+       "terms_and_conditions": null,
+       "capabilities": [],
+       "last_updated": "2025-09-08T10:40:05"
+      }
+     ],
+     "physical_reference": "04",
+     "parking_restrictions": [],
+     "parking": [],
+     "last_updated": "2026-12-16T16:46:18"
+    },
+    {
+     "uid": 20563,
+     "evse_id": "ION-E-E3UA-E",
+     "status": "AVAILABLE",
+     "capabilities": [
+      "REMOTE_START_STOP_CAPABLE",
+      "RFID_READER"
+     ],
+     "connectors": [
+      {
+       "id": 655972,
+       "standard": "IEC_62196_T2_COMBO",
+       "format": "CABLE",
+       "power_type": "DC",
+       "voltage": 920,
+       "amperage": 500,
+       "max_electric_power": 350000,
+       "tariff_ids": [
+        "2e0396348ab8f604ba5999a064dc3a0f"
+       ],
+       "terms_and_conditions": null,
+       "capabilities": [],
+       "last_updated": "2025-09-08T10:40:06"
+      }
+     ],
+     "physical_reference": "05",
+     "parking_restrictions": [],
+     "parking": [],
+     "last_updated": "2026-12-16T16:46:18"
+    },
+    {
+     "uid": 20564,
+     "evse_id": "ION-E-E3UA-F",
+     "status": "AVAILABLE",
+     "capabilities": [
+      "REMOTE_START_STOP_CAPABLE",
+      "RFID_READER"
+     ],
+     "connectors": [
+      {
+       "id": 655973,
+       "standard": "IEC_62196_T2_COMBO",
+       "format": "CABLE",
+       "power_type": "DC",
+       "voltage": 920,
+       "amperage": 500,
+       "max_electric_power": 350000,
+       "tariff_ids": [
+        "2e0396348ab8f604ba5999a064dc3a0f"
+       ],
+       "terms_and_conditions": null,
+       "capabilities": [],
+       "last_updated": "2025-09-08T10:40:06"
+      }
+     ],
+     "physical_reference": "06",
+     "parking_restrictions": [],
+     "parking": [],
+     "last_updated": "2026-12-16T16:46:18"
+    }
+   ],
+   "parking_places": [],
+   "directions": [],
+   "operator": {
+    "name": "IONITY GmbH",
+    "website": "www.ionity.eu"
+   },
+   "owner": {
+    "name": "IONITY",
+    "website": "www.ionity.eu"
+   },
+   "facilities": [],
+   "time_zone": "Europe/Vilnius",
+   "opening_times": {
+    "twentyfourseven": true
+   },
+   "charging_when_closed": true,
+   "images": [],
+   "energy_mix": [],
+   "last_updated": "2026-12-16T16:52:17"
+  },
+  {
+   "country_code": "LT",
+   "party_id": "STR",
+   "id": 3132,
+   "publish": true,
+   "name": "K. Donelaičio g. 65, Kaunas",
+   "address": "K. Donelaičio g. 65, Kaunas",
+   "city": "Kaunas",
+   "country": "LTU",
+   "coordinates": {
+    "latitude": "54.8984350",
+    "longitude": "23.9155370"
+   },
+   "parking_type": null,
+   "evses": [
+    {
+     "uid": 44780,
+     "evse_id": "STR-E-ANJ0-A",
+     "status": "AVAILABLE",
+     "capabilities": [],
+     "connectors": [
+      {
+       "id": 682289,
+       "standard": "IEC_62196_T2",
+       "format": "SOCKET",
+       "power_type": "AC_1_PHASE",
+       "voltage": 229,
+       "amperage": 32,
+       "max_electric_power": 22000,
+       "tariff_ids": [
+        "2337"
+       ],
+       "terms_and_conditions": null,
+       "capabilities": [],
+       "last_updated": "2026-03-31T13:50:31"
+      }
+     ],
+     "physical_reference": null,
+     "parking_restrictions": [],
+     "parking": [
+      {
+       "parking_id": "PARK-20357210",
+       "evse_position": null
+      }
+     ],
+     "last_updated": "2026-12-16T17:22:03"
+    },
+    {
+     "uid": 44781,
+     "evse_id": "STR-E-ANJ0-B",
+     "status": "AVAILABLE",
+     "capabilities": [],
+     "connectors": [
+      {
+       "id": 682290,
+       "standard": "IEC_62196_T2",
+       "format": "SOCKET",
+       "power_type": "AC_1_PHASE",
+       "voltage": 229,
+       "amperage": 32,
+       "max_electric_power": 22000,
+       "tariff_ids": [
+        "2337"
+       ],
+       "terms_and_conditions": null,
+       "capabilities": [],
+       "last_updated": "2026-03-31T13:50:31"
+      }
+     ],
+     "physical_reference": null,
+     "parking_restrictions": [],
+     "parking": [
+      {
+       "parking_id": "PARK-20357211",
+       "evse_position": null
+      }
+     ],
+     "last_updated": "2026-12-16T17:22:03"
+    }
+   ],
+   "parking_places": [
+    {
+     "vehicle_types": [
+      "PERSONAL_VEHICLE"
+     ],
+     "restricted_to_type": 0,
+     "reservation_required": 0,
+     "id": "PARK-20357210"
+    },
+    {
+     "vehicle_types": [
+      "PERSONAL_VEHICLE"
+     ],
+     "restricted_to_type": 0,
+     "reservation_required": 0,
+     "id": "PARK-20357211"
+    }
+   ],
+   "directions": [],
+   "operator": {
+    "name": "Stuart Energy, UAB",
+    "website": "www.stuart.energy/"
+   },
+   "owner": {
+    "name": "Kauno miesto savivaldybės administracija",
+    "website": "www.stuart.energy/"
+   },
+   "facilities": [],
+   "time_zone": "Europe/Vilnius",
+   "opening_times": {
+    "twentyfourseven": true
+   },
+   "charging_when_closed": true,
+   "images": [],
+   "energy_mix": [],
+   "last_updated": "2026-12-16T17:22:03"
+  },
+  {
+   "country_code": "LT",
+   "party_id": "IKR",
+   "id": 540,
+   "publish": true,
+   "name": "Kontininkų g. 3C, Palanga",
+   "address": "Kontininkų g. 3, 00171 Palanga, Lithuania",
+   "city": "Palanga",
+   "country": "LTU",
+   "coordinates": {
+    "latitude": "55.9479960",
+    "longitude": "21.0777680"
+   },
+   "parking_type": null,
+   "evses": [
+    {
+     "uid": 20064,
+     "evse_id": "IKR-E-9203-A",
+     "status": "AVAILABLE",
+     "capabilities": [
+      "RFID_READER",
+      "REMOTE_START_STOP_CAPABLE",
+      "RESERVABLE"
+     ],
+     "connectors": [
+      {
+       "id": 655460,
+       "standard": "IEC_62196_T2",
+       "format": "SOCKET",
+       "power_type": "AC_1_PHASE",
+       "voltage": 230,
+       "amperage": 26,
+       "max_electric_power": 22000,
+       "tariff_ids": [
+        "29"
+       ],
+       "terms_and_conditions": null,
+       "capabilities": [],
+       "last_updated": "2025-08-11T11:50:08"
+      }
+     ],
+     "physical_reference": "3717",
+     "parking_restrictions": [],
+     "parking": [],
+     "last_updated": "2026-12-15T12:19:01"
+    }
+   ],
+   "parking_places": [],
+   "directions": [],
+   "operator": {
+    "name": "Įkrautas, UAB",
+    "website": "ikrautas.lt"
+   },
+   "owner": {
+    "name": "Įkrautas, UAB",
+    "website": "ikrautas.lt"
+   },
+   "facilities": [],
+   "time_zone": "Europe/Vilnius",
+   "opening_times": {
+    "twentyfourseven": true
+   },
+   "charging_when_closed": true,
+   "images": [],
+   "energy_mix": [],
+   "last_updated": "2026-12-14T14:25:55"
+  },
+  {
+   "country_code": "LT",
+   "party_id": "IGN",
+   "id": 3153,
+   "publish": true,
+   "name": "Taikos g. 39, Nida | Partner",
+   "address": "Taikos g. 39, Nida, 93127 Neringos sav., Lith",
+   "city": "Nida",
+   "country": "LTU",
+   "coordinates": {
+    "latitude": "55.3010590",
+    "longitude": "20.9872550"
+   },
+   "parking_type": null,
+   "evses": [
+    {
+     "uid": 69899,
+     "evse_id": "IGN-E-3AAP-A",
+     "status": "AVAILABLE",
+     "capabilities": [
+      "REMOTE_START_STOP_CAPABLE",
+      "RFID_READER"
+     ],
+     "connectors": [
+      {
+       "id": 707840,
+       "standard": "CHADEMO",
+       "format": "CABLE",
+       "power_type": "DC",
+       "voltage": 400,
+       "amperage": 112,
+       "max_electric_power": 45000,
+       "tariff_ids": [
+        "57"
+       ],
+       "terms_and_conditions": null,
+       "capabilities": [],
+       "last_updated": "2026-09-11T15:31:39"
+      }
+     ],
+     "physical_reference": "1292-01",
+     "parking_restrictions": [],
+     "parking": [],
+     "last_updated": "2026-12-16T16:57:23"
+    },
+    {
+     "uid": 69900,
+     "evse_id": "IGN-E-3AAP-B",
+     "status": "AVAILABLE",
+     "capabilities": [
+      "REMOTE_START_STOP_CAPABLE",
+      "RFID_READER"
+     ],
+     "connectors": [
+      {
+       "id": 707841,
+       "standard": "IEC_62196_T2_COMBO",
+       "format": "CABLE",
+       "power_type": "DC",
+       "voltage": 400,
+       "amperage": 112,
+       "max_electric_power": 45000,
+       "tariff_ids": [
+        "57"
+       ],
+       "terms_and_conditions": null,
+       "capabilities": [],
+       "last_updated": "2026-09-11T15:31:39"
+      }
+     ],
+     "physical_reference": "1292-02",
+     "parking_restrictions": [],
+     "parking": [],
+     "last_updated": "2026-12-16T16:57:24"
+    },
+    {
+     "uid": 69901,
+     "evse_id": "IGN-E-3AAP-C",
+     "status": "AVAILABLE",
+     "capabilities": [
+      "REMOTE_START_STOP_CAPABLE",
+      "RFID_READER"
+     ],
+     "connectors": [
+      {
+       "id": 707842,
+       "standard": "IEC_62196_T2",
+       "format": "CABLE",
+       "power_type": "AC_1_PHASE",
+       "voltage": 230,
+       "amperage": 62,
+       "max_electric_power": 43000,
+       "tariff_ids": [
+        "57"
+       ],
+       "terms_and_conditions": null,
+       "capabilities": [],
+       "last_updated": "2026-09-11T15:31:40"
+      }
+     ],
+     "physical_reference": "1292-03",
+     "parking_restrictions": [],
+     "parking": [],
+     "last_updated": "2026-12-16T16:57:24"
+    }
+   ],
+   "parking_places": [],
+   "directions": [],
+   "operator": {
+    "name": "Ignitis, UAB",
+    "website": "ignitison.lt"
+   },
+   "owner": {
+    "name": "Ignitis ON",
+    "website": "ignitison.lt"
+   },
+   "facilities": [],
+   "time_zone": "Europe/Vilnius",
+   "opening_times": {
+    "twentyfourseven": true
+   },
+   "charging_when_closed": true,
+   "images": [],
+   "energy_mix": [],
+   "last_updated": "2026-12-16T05:04:49"
+  },
+  {
+   "country_code": "LT",
+   "party_id": "SET",
+   "id": 15566,
+   "publish": true,
+   "name": "DUS Marijampole",
+   "address": "Marijampole",
+   "city": "Marijampole",
+   "country": "LTU",
+   "coordinates": {
+    "latitude": "54.4757610",
+    "longitude": "23.2217370"
+   },
+   "parking_type": "ON_STREET",
+   "evses": [
+    {
+     "uid": 72156,
+     "evse_id": "SET-E-0241-B",
+     "status": "AVAILABLE",
+     "capabilities": [],
+     "connectors": [
+      {
+       "id": 710104,
+       "standard": "IEC_62196_T2_COMBO",
+       "format": "CABLE",
+       "power_type": "DC",
+       "voltage": 1000,
+       "amperage": 200,
+       "max_electric_power": 80000,
+       "tariff_ids": [],
+       "terms_and_conditions": null,
+       "capabilities": [],
+       "last_updated": "2026-12-10T00:07:02"
+      }
+     ],
+     "physical_reference": "002402412",
+     "parking_restrictions": [],
+     "parking": [],
+     "last_updated": "2026-11-07T22:08:32"
+    },
+    {
+     "uid": 72167,
+     "evse_id": "SET-E-0241-B",
+     "status": "AVAILABLE",
+     "capabilities": [],
+     "connectors": [
+      {
+       "id": 710115,
+       "standard": "IEC_62196_T2_COMBO",
+       "format": "CABLE",
+       "power_type": "DC",
+       "voltage": 1000,
+       "amperage": 200,
+       "max_electric_power": 80000,
+       "tariff_ids": [],
+       "terms_and_conditions": null,
+       "capabilities": [],
+       "last_updated": "2026-12-11T00:07:02"
+      }
+     ],
+     "physical_reference": "002402411",
+     "parking_restrictions": [],
+     "parking": [],
+     "last_updated": "2026-11-08T06:53:13"
+    },
+    {
+     "uid": 72178,
+     "evse_id": "SET-E-CU8M-A",
+     "status": "AVAILABLE",
+     "capabilities": [],
+     "connectors": [
+      {
+       "id": 710126,
+       "standard": "IEC_62196_T2_COMBO",
+       "format": "CABLE",
+       "power_type": "DC",
+       "voltage": 1000,
+       "amperage": 100,
+       "max_electric_power": 40000,
+       "tariff_ids": [],
+       "terms_and_conditions": null,
+       "capabilities": [],
+       "last_updated": "2026-12-12T00:07:02"
+      },
+      {
+       "id": 710127,
+       "standard": "CHADEMO",
+       "format": "CABLE",
+       "power_type": "DC",
+       "voltage": 500,
+       "amperage": 100,
+       "max_electric_power": 40000,
+       "tariff_ids": [],
+       "terms_and_conditions": null,
+       "capabilities": [],
+       "last_updated": "2026-12-12T00:07:02"
+      }
+     ],
+     "physical_reference": "002402141",
+     "parking_restrictions": [],
+     "parking": [],
+     "last_updated": "2026-11-09T04:12:15"
+    }
+   ],
+   "parking_places": [],
+   "directions": [],
+   "operator": {
+    "name": "VIRŠI Lietuva, UAB",
+    "website": "www.virsi.lt/lt/privatiems-asmenims"
+   },
+   "owner": {
+    "name": "Virsi",
+    "website": "www.virsi.lt/lt/privatiems-asmenims"
+   },
+   "facilities": [],
+   "time_zone": "Europe/Vilnius",
+   "charging_when_closed": true,
+   "images": [],
+   "energy_mix": [],
+   "last_updated": "2026-11-09T23:30:52"
+  },
+  {
+   "country_code": "LT",
+   "party_id": "E85",
+   "id": 15576,
+   "publish": true,
+   "name": "H2Auto Tauragė, Šilalės 81A",
+   "address": "Šilalės 81A",
+   "city": "Tauragė",
+   "country": "LTU",
+   "coordinates": {
+    "latitude": "55.2649946",
+    "longitude": "22.2864924"
+   },
+   "parking_type": null,
+   "evses": [
+    {
+     "uid": 67928,
+     "evse_id": "E85-E-1062-A",
+     "status": "AVAILABLE",
+     "capabilities": [
+      "TOKEN_GROUP_CAPABLE",
+      "REMOTE_START_STOP_CAPABLE",
+      "RFID_READER"
+     ],
+     "connectors": [
+      {
+       "id": 705867,
+       "standard": "IEC_62196_T2_COMBO",
+       "format": "CABLE",
+       "power_type": "DC",
+       "voltage": 1000,
+       "amperage": 240,
+       "max_electric_power": 240000,
+       "tariff_ids": [
+        "26b2affa16d491a1fb8591b79cd4905a"
+       ],
+       "terms_and_conditions": null,
+       "capabilities": [],
+       "last_updated": "2026-08-21T09:15:40"
+      }
+     ],
+     "physical_reference": "CH11086",
+     "parking_restrictions": [],
+     "parking": [],
+     "last_updated": "2026-12-16T11:56:57"
+    },
+    {
+     "uid": 67929,
+     "evse_id": "E85-E-1062-B",
+     "status": "AVAILABLE",
+     "capabilities": [
+      "TOKEN_GROUP_CAPABLE",
+      "REMOTE_START_STOP_CAPABLE",
+      "RFID_READER"
+     ],
+     "connectors": [
+      {
+       "id": 705868,
+       "standard": "IEC_62196_T2_COMBO",
+       "format": "CABLE",
+       "power_type": "DC",
+       "voltage": 1000,
+       "amperage": 240,
+       "max_electric_power": 240000,
+       "tariff_ids": [
+        "26b2affa16d491a1fb8591b79cd4905a"
+       ],
+       "terms_and_conditions": null,
+       "capabilities": [],
+       "last_updated": "2026-08-21T09:15:40"
+      }
+     ],
+     "physical_reference": "CH11086",
+     "parking_restrictions": [],
+     "parking": [],
+     "last_updated": "2026-12-16T11:14:50"
+    }
+   ],
+   "parking_places": [],
+   "directions": [
+    {
+     "language": "en",
+     "text": ""
+    }
+   ],
+   "operator": {
+    "name": "Enefit, UAB",
+    "website": "www.enefit.lt"
+   },
+   "owner": {
+    "name": "Enefit UAB",
+    "website": "www.enefit.lt"
+   },
+   "facilities": [],
+   "time_zone": "Europe/Vilnius",
+   "opening_times": {
+    "twentyfourseven": true
+   },
+   "charging_when_closed": true,
+   "images": [],
+   "energy_mix": [],
+   "last_updated": "2026-12-16T11:56:57"
+  },
+  {
+   "country_code": "LT",
+   "party_id": "LLT",
+   "id": 3035,
+   "publish": true,
+   "name": "Lidl Vilnius Liepkalnio",
+   "address": "Liepkalnio gatvė 102",
+   "city": "Vilnius",
+   "country": "LTU",
+   "coordinates": {
+    "latitude": "54.6547750",
+    "longitude": "25.3034930"
+   },
+   "parking_type": "ON_STREET",
+   "evses": [
+    {
+     "uid": 17373,
+     "evse_id": "LLT-P-M8SR-B",
+     "status": "AVAILABLE",
+     "capabilities": [
+      "CREDIT_CARD_PAYABLE",
+      "REMOTE_START_STOP_CAPABLE",
+      "RESERVABLE",
+      "RFID_READER",
+      "UNLOCK_CAPABLE"
+     ],
+     "connectors": [
+      {
+       "id": 652558,
+       "standard": "IEC_62196_T2",
+       "format": "CABLE",
+       "power_type": "AC_1_PHASE",
+       "voltage": 230,
+       "amperage": 32,
+       "max_electric_power": 22000,
+       "tariff_ids": [
+        "2d84e62b66fefb4b5dccf7b8a739adaf"
+       ],
+       "terms_and_conditions": null,
+       "capabilities": [],
+       "last_updated": "2024-12-19T11:40:18"
+      }
+     ],
+     "physical_reference": "00000049",
+     "parking_restrictions": [],
+     "parking": [],
+     "last_updated": "2026-12-16T16:09:27"
+    },
+    {
+     "uid": 19274,
+     "evse_id": "LLT-P-2U9P-A",
+     "status": "INOPERATIVE",
+     "capabilities": [
+      "CREDIT_CARD_PAYABLE",
+      "REMOTE_START_STOP_CAPABLE",
+      "RESERVABLE",
+      "RFID_READER",
+      "UNLOCK_CAPABLE"
+     ],
+     "connectors": [
+      {
+       "id": 654622,
+       "standard": "CHADEMO",
+       "format": "CABLE",
+       "power_type": "DC",
+       "voltage": 400,
+       "amperage": 125,
+       "max_electric_power": 50000,
+       "tariff_ids": [
+        "0261b170f153ff0a52de95aa02867b90"
+       ],
+       "terms_and_conditions": null,
+       "capabilities": [],
+       "last_updated": "2025-06-30T15:25:59"
+      }
+     ],
+     "physical_reference": "00000051",
+     "parking_restrictions": [],
+     "parking": [],
+     "last_updated": "2026-12-16T16:13:48"
+    },
+    {
+     "uid": 19275,
+     "evse_id": "LLT-P-2U9P-B",
+     "status": "CHARGING",
+     "capabilities": [
+      "CREDIT_CARD_PAYABLE",
+      "REMOTE_START_STOP_CAPABLE",
+      "RESERVABLE",
+      "RFID_READER",
+      "UNLOCK_CAPABLE"
+     ],
+     "connectors": [
+      {
+       "id": 654623,
+       "standard": "IEC_62196_T2_COMBO",
+       "format": "CABLE",
+       "power_type": "DC",
+       "voltage": 500,
+       "amperage": 100,
+       "max_electric_power": 50000,
+       "tariff_ids": [
+        "0261b170f153ff0a52de95aa02867b90"
+       ],
+       "terms_and_conditions": null,
+       "capabilities": [],
+       "last_updated": "2025-06-30T15:26:00"
+      }
+     ],
+     "physical_reference": "00000050",
+     "parking_restrictions": [],
+     "parking": [],
+     "last_updated": "2026-12-16T16:09:00"
+    }
+   ],
+   "parking_places": [],
+   "directions": [],
+   "operator": {
+    "name": "Lidl Lietuva, UAB"
+   },
+   "owner": {
+    "name": "Lidl"
+   },
+   "facilities": [],
+   "time_zone": "Europe/Vilnius",
+   "opening_times": {
+    "twentyfourseven": true
+   },
+   "charging_when_closed": true,
+   "images": [],
+   "energy_mix": [],
+   "last_updated": "2026-12-16T16:13:49"
+  },
+  {
+   "country_code": "LT",
+   "party_id": "008",
+   "id": 15521,
+   "publish": true,
+   "name": "Valkininkai, Vilnius g.",
+   "address": "Vilniaus g. 2",
+   "city": "Valkininkai",
+   "country": "LTU",
+   "coordinates": {
+    "latitude": "54.3646900",
+    "longitude": "24.8366740"
+   },
+   "parking_type": null,
+   "evses": [
+    {
+     "uid": 67334,
+     "evse_id": "008-E-OKJF-A",
+     "status": "AVAILABLE",
+     "capabilities": [
+      "REMOTE_START_STOP_CAPABLE",
+      "CONTACTLESS_CARD_SUPPORT",
+      "DEBIT_CARD_PAYABLE",
+      "CREDIT_CARD_PAYABLE",
+      "RFID_READER"
+     ],
+     "connectors": [
+      {
+       "id": 705272,
+       "standard": "IEC_62196_T2_COMBO",
+       "format": "CABLE",
+       "power_type": "DC",
+       "voltage": 400,
+       "amperage": 600,
+       "max_electric_power": 240000,
+       "tariff_ids": [
+        "464"
+       ],
+       "terms_and_conditions": null,
+       "capabilities": [],
+       "last_updated": "2026-07-31T08:07:04"
+      }
+     ],
+     "physical_reference": "L4300113",
+     "parking_restrictions": [
+      "DISABLED"
+     ],
+     "parking": [],
+     "last_updated": "2026-12-15T12:15:07"
+    },
+    {
+     "uid": 67335,
+     "evse_id": "008-E-OKJF-B",
+     "status": "AVAILABLE",
+     "capabilities": [
+      "REMOTE_START_STOP_CAPABLE",
+      "CONTACTLESS_CARD_SUPPORT",
+      "DEBIT_CARD_PAYABLE",
+      "CREDIT_CARD_PAYABLE",
+      "RFID_READER"
+     ],
+     "connectors": [
+      {
+       "id": 705273,
+       "standard": "IEC_62196_T2_COMBO",
+       "format": "CABLE",
+       "power_type": "DC",
+       "voltage": 400,
+       "amperage": 600,
+       "max_electric_power": 240000,
+       "tariff_ids": [
+        "464"
+       ],
+       "terms_and_conditions": null,
+       "capabilities": [],
+       "last_updated": "2026-07-31T08:07:04"
+      }
+     ],
+     "physical_reference": "L4300112",
+     "parking_restrictions": [
+      "DISABLED"
+     ],
+     "parking": [],
+     "last_updated": "2026-12-15T12:15:07"
+    },
+    {
+     "uid": 67336,
+     "evse_id": "008-E-OKJF-C",
+     "status": "CHARGING",
+     "capabilities": [
+      "REMOTE_START_STOP_CAPABLE",
+      "CONTACTLESS_CARD_SUPPORT",
+      "DEBIT_CARD_PAYABLE",
+      "CREDIT_CARD_PAYABLE",
+      "RFID_READER"
+     ],
+     "connectors": [
+      {
+       "id": 705274,
+       "standard": "IEC_62196_T2_COMBO",
+       "format": "CABLE",
+       "power_type": "DC",
+       "voltage": 400,
+       "amperage": 600,
+       "max_electric_power": 240000,
+       "tariff_ids": [
+        "464"
+       ],
+       "terms_and_conditions": null,
+       "capabilities": [],
+       "last_updated": "2026-07-31T08:07:04"
+      }
+     ],
+     "physical_reference": "L4300111",
+     "parking_restrictions": [
+      "DISABLED"
+     ],
+     "parking": [],
+     "last_updated": "2026-12-16T16:54:11"
+    }
+   ],
+   "parking_places": [],
+   "directions": [],
+   "operator": {
+    "name": "Eleport, UAB ",
+    "website": "www.eleport.com/lt/"
+   },
+   "owner": {
+    "name": "Eleport UAB",
+    "website": "www.eleport.com/lt/"
+   },
+   "facilities": [],
+   "time_zone": "Europe/Vilnius",
+   "opening_times": {
+    "twentyfourseven": true
+   },
+   "charging_when_closed": true,
+   "images": [
+    {
+     "url": "https://s3.eu-central-1.amazonaws.com/cdn.eu.charge/eleport/media/447/%5BLithuania%5D-Valkininkai---App-Cover.png",
+     "thumbnail": "https://s3.eu-central-1.amazonaws.com/cdn.eu.charge/eleport/media/447/c/%5BLithuania%5D-Valkininkai---App-Cover-thumb.png",
+     "category": "LOCATION",
+     "type": "png"
+    },
+    {
+     "url": "https://s3.eu-central-1.amazonaws.com/cdn.eu.charge/eleport/media/448/%5BLithuania%5D-Valkininkai---App-1.png",
+     "thumbnail": "https://s3.eu-central-1.amazonaws.com/cdn.eu.charge/eleport/media/448/c/%5BLithuania%5D-Valkininkai---App-1-thumb.png",
+     "category": "LOCATION",
+     "type": "png"
+    },
+    {
+     "url": "https://s3.eu-central-1.amazonaws.com/cdn.eu.charge/eleport/media/449/%5BLithuania%5D-Valkininkai---App-4.png",
+     "thumbnail": "https://s3.eu-central-1.amazonaws.com/cdn.eu.charge/eleport/media/449/c/%5BLithuania%5D-Valkininkai---App-4-thumb.png",
+     "category": "LOCATION",
+     "type": "png"
+    },
+    {
+     "url": "https://s3.eu-central-1.amazonaws.com/cdn.eu.charge/eleport/media/446/%5BLithuania%5D-Valkininkai---App-Cover.png",
+     "thumbnail": "https://s3.eu-central-1.amazonaws.com/cdn.eu.charge/eleport/media/446/c/%5BLithuania%5D-Valkininkai---App-Cover-thumb.png",
+     "category": "LOCATION",
+     "type": "png"
+    }
+   ],
+   "energy_mix": [],
+   "last_updated": "2026-12-16T16:54:12"
+  },
+  {
+   "country_code": "LT",
+   "party_id": "STR",
+   "id": 4687,
+   "publish": true,
+   "name": "Tirkšlių g. 11, Mažeikiai",
+   "address": "Tirkšlių g. 11, Mažeikiai",
+   "city": null,
+   "country": "LTU",
+   "coordinates": {
+    "latitude": "56.3043746",
+    "longitude": "22.3471052"
+   },
+   "parking_type": null,
+   "evses": [
+    {
+     "uid": 62610,
+     "evse_id": "STR-E-ODBK-A",
+     "status": "AVAILABLE",
+     "capabilities": [],
+     "connectors": [
+      {
+       "id": 700133,
+       "standard": "IEC_62196_T2",
+       "format": "CABLE",
+       "power_type": "AC_1_PHASE",
+       "voltage": 229,
+       "amperage": 32,
+       "max_electric_power": 22000,
+       "tariff_ids": [
+        "2247"
+       ],
+       "terms_and_conditions": null,
+       "capabilities": [],
+       "last_updated": "2026-05-11T12:01:43"
+      }
+     ],
+     "physical_reference": null,
+     "parking_restrictions": [],
+     "parking": [
+      {
+       "parking_id": "PARK-104510471",
+       "evse_position": null
+      }
+     ],
+     "last_updated": "2026-12-16T17:22:03"
+    },
+    {
+     "uid": 62611,
+     "evse_id": "STR-E-ODBK-B",
+     "status": "OUTOFORDER",
+     "capabilities": [],
+     "connectors": [
+      {
+       "id": 700134,
+       "standard": "IEC_62196_T2",
+       "format": "CABLE",
+       "power_type": "AC_1_PHASE",
+       "voltage": 229,
+       "amperage": 32,
+       "max_electric_power": 22000,
+       "tariff_ids": [
+        "2247"
+       ],
+       "terms_and_conditions": null,
+       "capabilities": [],
+       "last_updated": "2026-05-11T12:01:43"
+      }
+     ],
+     "physical_reference": null,
+     "parking_restrictions": [],
+     "parking": [
+      {
+       "parking_id": "PARK-104510472",
+       "evse_position": null
+      }
+     ],
+     "last_updated": "2026-12-16T17:22:03"
+    }
+   ],
+   "parking_places": [
+    {
+     "vehicle_types": [
+      "PERSONAL_VEHICLE"
+     ],
+     "restricted_to_type": 0,
+     "reservation_required": 0,
+     "id": "PARK-104510471"
+    },
+    {
+     "vehicle_types": [
+      "PERSONAL_VEHICLE"
+     ],
+     "restricted_to_type": 0,
+     "reservation_required": 0,
+     "id": "PARK-104510472"
+    }
+   ],
+   "directions": [],
+   "operator": {
+    "name": "Stuart Energy, UAB",
+    "website": "www.stuart.energy/"
+   },
+   "owner": {
+    "name": "Stuart Energy, UAB",
+    "website": "www.stuart.energy/"
+   },
+   "facilities": [],
+   "time_zone": "Europe/Vilnius",
+   "opening_times": {
+    "twentyfourseven": true
+   },
+   "charging_when_closed": true,
+   "images": [],
+   "energy_mix": [],
+   "last_updated": "2026-12-16T17:22:03"
+  },
+  {
+   "country_code": "LT",
+   "party_id": "IBG",
+   "id": 2840,
+   "publish": true,
+   "name": "Kvistija A1, 238,62km | Via Lietuva | Inbalance grid",
+   "address": "A1",
+   "city": "Šilalės r.",
+   "country": "LTU",
+   "coordinates": {
+    "latitude": "55.5700880",
+    "longitude": "22.1761640"
+   },
+   "parking_type": null,
+   "evses": [
+    {
+     "uid": 20913,
+     "evse_id": "IBG-E-8BAP-B",
+     "status": "AVAILABLE",
+     "capabilities": [],
+     "connectors": [
+      {
+       "id": 656342,
+       "standard": "IEC_62196_T2_COMBO",
+       "format": "CABLE",
+       "power_type": "DC",
+       "voltage": 1000,
+       "amperage": 72,
+       "max_electric_power": 0,
+       "tariff_ids": [
+        "38146da2-ffdf-11ef-8e76-0a58a9feac0d"
+       ],
+       "terms_and_conditions": null,
+       "capabilities": [],
+       "last_updated": "2025-09-23T11:50:39"
+      }
+     ],
+     "physical_reference": "1617",
+     "parking_restrictions": [],
+     "parking": [],
+     "last_updated": "2026-12-16T14:55:49"
+    },
+    {
+     "uid": 26851,
+     "evse_id": "IBG-E-8BAP-D",
+     "status": "AVAILABLE",
+     "capabilities": [],
+     "connectors": [
+      {
+       "id": 663024,
+       "standard": "CHADEMO",
+       "format": "CABLE",
+       "power_type": "DC",
+       "voltage": 500,
+       "amperage": 72,
+       "max_electric_power": 0,
+       "tariff_ids": [
+        "38146da2-ffdf-11ef-8e76-0a58a9feac0d"
+       ],
+       "terms_and_conditions": null,
+       "capabilities": [],
+       "last_updated": "2026-03-20T07:10:37"
+      }
+     ],
+     "physical_reference": "1616",
+     "parking_restrictions": [],
+     "parking": [],
+     "last_updated": "2026-12-16T14:55:49"
+    },
+    {
+     "uid": 26888,
+     "evse_id": "IBG-E-8BAP-E",
+     "status": "AVAILABLE",
+     "capabilities": [],
+     "connectors": [
+      {
+       "id": 663090,
+       "standard": "IEC_62196_T2",
+       "format": "CABLE",
+       "power_type": "AC_1_PHASE",
+       "voltage": 230,
+       "amperage": 62,
+       "max_electric_power": 43000,
+       "tariff_ids": [
+        "38146da2-ffdf-11ef-8e76-0a58a9feac0d"
+       ],
+       "terms_and_conditions": null,
+       "capabilities": [],
+       "last_updated": "2026-03-20T17:40:34"
+      }
+     ],
+     "physical_reference": "1615",
+     "parking_restrictions": [],
+     "parking": [],
+     "last_updated": "2026-12-16T14:55:49"
+    }
+   ],
+   "parking_places": [],
+   "directions": [],
+   "operator": {
+    "name": "In Balance grid, UAB",
+    "website": "www.inbalancegrid.lt"
+   },
+   "owner": {
+    "name": "In Balance grid, UAB",
+    "website": "www.inbalancegrid.lt"
+   },
+   "facilities": [],
+   "time_zone": "Europe/Vilnius",
+   "charging_when_closed": true,
+   "images": [],
+   "energy_mix": [],
+   "last_updated": "2026-12-16T14:55:49"
+  },
+  {
+   "country_code": "LT",
+   "party_id": "ELD",
+   "id": 15591,
+   "publish": true,
+   "name": "Eldrive Lithuania Panemunės Baseinas 2",
+   "address": "Vaidoto gatvė 9",
+   "city": "Kaunas",
+   "country": "LTU",
+   "coordinates": {
+    "latitude": "54.8663250",
+    "longitude": "23.9727500"
+   },
+   "parking_type": "ON_STREET",
+   "evses": [
+    {
+     "uid": 68190,
+     "evse_id": "ELD-E-T498-B",
+     "status": "AVAILABLE",
+     "capabilities": [
+      "REMOTE_START_STOP_CAPABLE",
+      "RFID_READER"
+     ],
+     "connectors": [
+      {
+       "id": 706130,
+       "standard": "IEC_62196_T2",
+       "format": "SOCKET",
+       "power_type": "AC_1_PHASE",
+       "voltage": 230,
+       "amperage": 1,
+       "max_electric_power": 22000,
+       "tariff_ids": [
+        "455289447bbec601a9e29099d2209698"
+       ],
+       "terms_and_conditions": null,
+       "capabilities": [],
+       "last_updated": "2026-08-31T23:22:24"
+      },
+      {
+       "id": 706131,
+       "standard": "IEC_62196_T2",
+       "format": "CABLE",
+       "power_type": "AC_1_PHASE",
+       "voltage": 400,
+       "amperage": 1,
+       "max_electric_power": 44000,
+       "tariff_ids": [
+        "455289447bbec601a9e29099d2209698"
+       ],
+       "terms_and_conditions": null,
+       "capabilities": [],
+       "last_updated": "2026-08-31T23:22:24"
+      }
+     ],
+     "physical_reference": "LT498*2",
+     "parking_restrictions": [],
+     "parking": [],
+     "last_updated": "2026-12-15T21:08:45"
+    },
+    {
+     "uid": 68183,
+     "evse_id": "ELD-E-T495-A",
+     "status": "AVAILABLE",
+     "capabilities": [
+      "REMOTE_START_STOP_CAPABLE",
+      "RFID_READER"
+     ],
+     "connectors": [
+      {
+       "id": 706123,
+       "standard": "IEC_62196_T2",
+       "format": "SOCKET",
+       "power_type": "AC_1_PHASE",
+       "voltage": 230,
+       "amperage": 1,
+       "max_electric_power": 22000,
+       "tariff_ids": [
+        "455289447bbec601a9e29099d2209698"
+       ],
+       "terms_and_conditions": null,
+       "capabilities": [],
+       "last_updated": "2026-08-31T23:22:24"
+      }
+     ],
+     "physical_reference": "LT495*1",
+     "parking_restrictions": [],
+     "parking": [],
+     "last_updated": "2026-12-15T21:08:42"
+    }
+   ],
+   "parking_places": [],
+   "directions": [],
+   "operator": {
+    "name": "Eldrive Lithuania, UAB",
+    "website": "www.eldrive.eu/lt"
+   },
+   "owner": {
+    "name": "Eldrive",
+    "website": "www.eldrive.eu/lt"
+   },
+   "facilities": [],
+   "time_zone": "Europe/Vilnius",
+   "opening_times": {
+    "twentyfourseven": true
+   },
+   "charging_when_closed": true,
+   "images": [],
+   "energy_mix": [],
+   "last_updated": "2026-12-15T21:48:27"
+  },
+  {
+   "country_code": "LT",
+   "party_id": "IGN",
+   "id": 434,
+   "publish": true,
+   "name": "Business Garden",
+   "address": "Laisvės prospektas 10, Vilnius, Lithuania",
+   "city": "Vilnius",
+   "country": "LTU",
+   "coordinates": {
+    "latitude": "54.6726800",
+    "longitude": "25.2215880"
+   },
+   "parking_type": null,
+   "evses": [
+    {
+     "uid": 69010,
+     "evse_id": "IGN-E-0X0P-A",
+     "status": "AVAILABLE",
+     "capabilities": [
+      "REMOTE_START_STOP_CAPABLE",
+      "RFID_READER"
+     ],
+     "connectors": [
+      {
+       "id": 706951,
+       "standard": "IEC_62196_T2",
+       "format": "CABLE",
+       "power_type": "AC_1_PHASE",
+       "voltage": 230,
+       "amperage": 31,
+       "max_electric_power": 22000,
+       "tariff_ids": [
+        "183"
+       ],
+       "terms_and_conditions": null,
+       "capabilities": [],
+       "last_updated": "2026-09-11T15:31:01"
+      }
+     ],
+     "physical_reference": "1062-01",
+     "parking_restrictions": [],
+     "parking": [],
+     "last_updated": "2026-12-16T15:32:58"
+    },
+    {
+     "uid": 69011,
+     "evse_id": "IGN-E-0X0P-B",
+     "status": "AVAILABLE",
+     "capabilities": [
+      "REMOTE_START_STOP_CAPABLE",
+      "RFID_READER"
+     ],
+     "connectors": [
+      {
+       "id": 706952,
+       "standard": "IEC_62196_T2",
+       "format": "CABLE",
+       "power_type": "AC_1_PHASE",
+       "voltage": 230,
+       "amperage": 31,
+       "max_electric_power": 22000,
+       "tariff_ids": [
+        "183"
+       ],
+       "terms_and_conditions": null,
+       "capabilities": [],
+       "last_updated": "2026-09-11T15:31:01"
+      }
+     ],
+     "physical_reference": "1062-03",
+     "parking_restrictions": [],
+     "parking": [],
+     "last_updated": "2026-12-16T17:14:13"
+    },
+    {
+     "uid": 69012,
+     "evse_id": "IGN-E-0X0P-C",
+     "status": "CHARGING",
+     "capabilities": [
+      "REMOTE_START_STOP_CAPABLE",
+      "RFID_READER"
+     ],
+     "connectors": [
+      {
+       "id": 706953,
+       "standard": "IEC_62196_T2",
+       "format": "CABLE",
+       "power_type": "AC_1_PHASE",
+       "voltage": 230,
+       "amperage": 31,
+       "max_electric_power": 22000,
+       "tariff_ids": [
+        "183"
+       ],
+       "terms_and_conditions": null,
+       "capabilities": [],
+       "last_updated": "2026-09-11T15:31:01"
+      }
+     ],
+     "physical_reference": "1062-02",
+     "parking_restrictions": [],
+     "parking": [],
+     "last_updated": "2026-12-16T12:57:13"
+    },
+    {
+     "uid": 69013,
+     "evse_id": "IGN-E-0X0P-D",
+     "status": "AVAILABLE",
+     "capabilities": [
+      "REMOTE_START_STOP_CAPABLE",
+      "RFID_READER"
+     ],
+     "connectors": [
+      {
+       "id": 706954,
+       "standard": "IEC_62196_T2",
+       "format": "CABLE",
+       "power_type": "AC_1_PHASE",
+       "voltage": 230,
+       "amperage": 31,
+       "max_electric_power": 22000,
+       "tariff_ids": [
+        "183"
+       ],
+       "terms_and_conditions": null,
+       "capabilities": [],
+       "last_updated": "2026-09-11T15:31:01"
+      }
+     ],
+     "physical_reference": "1062-04",
+     "parking_restrictions": [],
+     "parking": [],
+     "last_updated": "2026-12-16T15:56:56"
+    }
+   ],
+   "parking_places": [],
+   "directions": [],
+   "operator": {
+    "name": "Ignitis, UAB",
+    "website": "ignitison.lt"
+   },
+   "owner": {
+    "name": "UAB Vastint Lithuania",
+    "website": "ignitison.lt"
+   },
+   "facilities": [],
+   "time_zone": "Europe/Vilnius",
+   "opening_times": {
+    "twentyfourseven": true
+   },
+   "charging_when_closed": true,
+   "images": [],
+   "energy_mix": [],
+   "last_updated": "2026-12-16T17:15:36"
+  },
+  {
+   "country_code": "LT",
+   "party_id": "IBG",
+   "id": 999999,
+   "publish": false,
+   "name": "SYNTH unpublished fixture",
+   "address": "Laisvės pr. 125A",
+   "city": "Vilnius",
+   "country": "LTU",
+   "coordinates": {
+    "latitude": "54.7276050",
+    "longitude": "25.2347160"
+   },
+   "parking_type": null,
+   "evses": [
+    {
+     "uid": 67437,
+     "evse_id": "IBG-E-UN2R-A",
+     "status": "AVAILABLE",
+     "capabilities": [],
+     "connectors": [
+      {
+       "id": 705375,
+       "standard": "IEC_62196_T2",
+       "format": "CABLE",
+       "power_type": "AC_1_PHASE",
+       "voltage": 230,
+       "amperage": 32,
+       "max_electric_power": 22000,
+       "tariff_ids": [
+        "23eb6254-c31a-11f1-b9e3-0a58a9feac2a"
+       ],
+       "terms_and_conditions": null,
+       "capabilities": [],
+       "last_updated": "2026-07-31T12:08:03"
+      }
+     ],
+     "physical_reference": "7727",
+     "parking_restrictions": [],
+     "parking": [],
+     "last_updated": "2026-12-16T17:03:14"
+    },
+    {
+     "uid": 67438,
+     "evse_id": "IBG-E-AYWT-A",
+     "status": "AVAILABLE",
+     "capabilities": [],
+     "connectors": [
+      {
+       "id": 705376,
+       "standard": "IEC_62196_T2",
+       "format": "CABLE",
+       "power_type": "AC_1_PHASE",
+       "voltage": 230,
+       "amperage": 32,
+       "max_electric_power": 22000,
+       "tariff_ids": [
+        "23eb6254-c31a-11f1-b9e3-0a58a9feac2a"
+       ],
+       "terms_and_conditions": null,
+       "capabilities": [],
+       "last_updated": "2026-07-31T12:08:03"
+      }
+     ],
+     "physical_reference": "7728",
+     "parking_restrictions": [],
+     "parking": [],
+     "last_updated": "2026-12-16T16:36:49"
+    }
+   ],
+   "parking_places": [],
+   "directions": [],
+   "operator": {
+    "name": "In Balance grid, UAB",
+    "website": "www.inbalancegrid.lt"
+   },
+   "owner": {
+    "name": "In Balance grid, UAB",
+    "website": "www.inbalancegrid.lt"
+   },
+   "facilities": [],
+   "time_zone": "Europe/Vilnius",
+   "charging_when_closed": true,
+   "images": [],
+   "energy_mix": [],
+   "last_updated": "2026-12-16T17:03:14"
+  },
+  {
+   "country_code": "LT",
+   "party_id": "IBG",
+   "id": 999998,
+   "publish": true,
+   "name": "SYNTH free charging fixture",
+   "address": "Laisvės pr. 125A",
+   "city": "Vilnius",
+   "country": "LTU",
+   "coordinates": {
+    "latitude": "54.7276050",
+    "longitude": "25.2347160"
+   },
+   "parking_type": null,
+   "evses": [
+    {
+     "uid": 67437,
+     "evse_id": "IBG-E-UN2R-A",
+     "status": "AVAILABLE",
+     "capabilities": [],
+     "connectors": [
+      {
+       "id": 705375,
+       "standard": "IEC_62196_T2",
+       "format": "CABLE",
+       "power_type": "AC_1_PHASE",
+       "voltage": 230,
+       "amperage": 32,
+       "max_electric_power": 22000,
+       "tariff_ids": [
+        "SYNTH-FREE"
+       ],
+       "terms_and_conditions": null,
+       "capabilities": [],
+       "last_updated": "2026-07-31T12:08:03"
+      }
+     ],
+     "physical_reference": "7727",
+     "parking_restrictions": [],
+     "parking": [],
+     "last_updated": "2026-12-16T17:03:14"
+    },
+    {
+     "uid": 67438,
+     "evse_id": "IBG-E-AYWT-A",
+     "status": "AVAILABLE",
+     "capabilities": [],
+     "connectors": [
+      {
+       "id": 705376,
+       "standard": "IEC_62196_T2",
+       "format": "CABLE",
+       "power_type": "AC_1_PHASE",
+       "voltage": 230,
+       "amperage": 32,
+       "max_electric_power": 22000,
+       "tariff_ids": [
+        "SYNTH-FREE"
+       ],
+       "terms_and_conditions": null,
+       "capabilities": [],
+       "last_updated": "2026-07-31T12:08:03"
+      }
+     ],
+     "physical_reference": "7728",
+     "parking_restrictions": [],
+     "parking": [],
+     "last_updated": "2026-12-16T16:36:49"
+    }
+   ],
+   "parking_places": [],
+   "directions": [],
+   "operator": {
+    "name": "In Balance grid, UAB",
+    "website": "www.inbalancegrid.lt"
+   },
+   "owner": {
+    "name": "In Balance grid, UAB",
+    "website": "www.inbalancegrid.lt"
+   },
+   "facilities": [],
+   "time_zone": "Europe/Vilnius",
+   "charging_when_closed": true,
+   "images": [],
+   "help_phone": "+37062247472",
+   "help_email": "support@inbalancegrid.com",
+   "energy_mix": [],
+   "last_updated": "2026-12-16T17:03:14"
+  }
+ ]
+}

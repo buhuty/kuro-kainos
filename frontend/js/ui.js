@@ -162,6 +162,71 @@
     });
   });
 
+
+  /* ---------------------------------------------------- EV mėgstamos (ks.evFavorites) */
+  /* Saugomi tik ev_key eilutės („IBG:258“), nes DB id GitHub Actions eksporte nestabilus. */
+  const EV_KEY_RX = /^[A-Za-z0-9]{1,8}:\d{1,9}$/;
+  const evFavs = {
+    MAX: 50,
+    list() {
+      const v = KS.store.get('evFavorites', []);
+      if (!Array.isArray(v)) return [];
+      const seen = new Set();
+      return v.filter((k) => typeof k === 'string' && EV_KEY_RX.test(k) && !seen.has(k) && seen.add(k)).slice(0, this.MAX);
+    },
+    has(key) {
+      return this.list().indexOf(key) !== -1;
+    },
+    /** true (įtraukta), false (pašalinta) arba null (limitas / netinkamas raktas). */
+    toggle(key) {
+      if (typeof key !== 'string' || !EV_KEY_RX.test(key)) return null;
+      const l = this.list();
+      const i = l.indexOf(key);
+      if (i === -1) {
+        if (l.length >= this.MAX) return null;
+        l.unshift(key);
+      } else {
+        l.splice(i, 1);
+      }
+      KS.store.set('evFavorites', l);
+      document.dispatchEvent(new CustomEvent('ks:evfavs', { detail: { key, on: i === -1 } }));
+      return i === -1;
+    },
+  };
+
+  function evFavButton(station, extraCls) {
+    const key = station.id;
+    const btn = el('button', {
+      class: 'fav-btn ev-fav-btn ' + (extraCls || ''),
+      attrs: { type: 'button' },
+      dataset: { evKey: key },
+    });
+    const render = () => {
+      const on = evFavs.has(key);
+      clear(btn);
+      btn.appendChild(icon(on ? 'star' : 'starOutline'));
+      btn.classList.toggle('on', on);
+      btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+      btn.setAttribute('aria-label', 'Mano degalinės');
+      btn.title = on ? 'Pašalinti iš „Mano degalinės“' : 'Įtraukti į „Mano degalinės“';
+    };
+    render();
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const on = evFavs.toggle(key);
+      if (on === null) toast('Daugiausia ' + evFavs.MAX + ' stotelių. Pašalinkite kurią nors iš „Mano degalinės“.');
+      else toast(on ? '★ Įtraukta į „Mano degalinės“' : 'Pašalinta iš „Mano degalinės“');
+    });
+    btn._render = render;
+    return btn;
+  }
+
+  document.addEventListener('ks:evfavs', (e) => {
+    document.querySelectorAll('.ev-fav-btn').forEach((b) => {
+      if (b.dataset.evKey === e.detail.key && typeof b._render === 'function') b._render();
+    });
+  });
+
   /* -------------------------------------------------------- Segmentai */
   /** Radio tipo „chip'ų“ grupė. options: [{id, label, aria?}] */
   function segmented(container, options, current, onChange) {
@@ -250,6 +315,71 @@
     main.append(head, priceRow, meta);
     main.addEventListener('click', () => opts.onOpen && opts.onOpen(s));
     card.append(main, favButton(s));
+    return card;
+  }
+
+  /* ------------------------------------------------------------ EV kortelė */
+  function occBadge(s, small) {
+    const o = fmt.evOccupancy(s);
+    return el('span', { class: 'fresh-badge occ-badge ' + o.cls + (small ? ' small' : ''), dataset: { occ: o.kind } },
+      el('span', { class: 'fresh-dot', text: o.icon, attrs: { 'aria-hidden': 'true' } }),
+      el('span', { text: o.text }));
+  }
+
+  /** Mažos žymos: dinaminė kaina („dabar“) ir papildomi mokesčiai. */
+  function evTags(connectors, fee, feeNote) {
+    const tags = [];
+    if ((connectors || []).some((c) => c && c.time_of_day)) {
+      tags.push(el('span', { class: 'ev-chip tod', text: 'dabar*', attrs: { title: 'Kaina keičiasi pagal paros laiką – rodoma dabartinė' } }));
+    }
+    if (fee) tags.push(el('span', { class: 'ev-chip fee', text: '+ mokestis', attrs: { title: feeNote || 'Yra papildomų mokesčių' } }));
+    return tags;
+  }
+
+  function evPriceNode(price, cls) {
+    return el('span', { class: (price === null || price === undefined ? 'price-none ev-price none' : cls + ' ev-price') + (price === 0 ? ' free' : ''), text: fmt.evPrice(price) });
+  }
+
+  /**
+   * EV stotelės kortelė (S forma, §8). opts: {distanceKm, rank, cheapest, onOpen}
+   */
+  function evCard(s, opts) {
+    const title = fmt.evTitle(s);
+    const price = fmt.num(s.min_price);
+    const dist = fmt.num(opts.distanceKm);
+    const addr = [s.operator, fmt.evAddress(s)].filter(Boolean).join(' · ');
+    const occ = fmt.evOccupancy(s);
+    const conns = (Array.isArray(s.connectors) ? s.connectors : []);
+
+    const card = el('article', { class: 'card ev-card' + (opts.cheapest ? ' is-cheapest' : '') + (price === null ? ' no-price' : ''), dataset: { evKey: s.id } });
+    const main = el('button', { class: 'card-main', attrs: { type: 'button' } });
+    main.setAttribute('aria-label', [title, price !== null ? fmt.evPrice(price) : 'kaina nenurodyta',
+      fmt.num(s.max_kw) ? fmt.evKw(s.max_kw) : '', occ.text, dist !== null ? 'atstumas ' + fmt.distance(dist) : ''].filter(Boolean).join(', ') + '. Atidaryti detaliai');
+
+    const head = el('div', { class: 'card-head' },
+      opts.rank ? el('span', { class: 'rank', text: '#' + opts.rank }) : null,
+      el('div', { class: 'card-titles' },
+        el('span', { class: 'card-title', text: title }),
+        addr ? el('span', { class: 'card-sub', text: addr }) : null));
+
+    const priceRow = el('div', { class: 'card-price-row' },
+      el('div', { class: 'price-wrap' },
+        el('span', { class: 'fuel-tag ev-tag', text: fmt.num(s.max_kw) ? '⚡ ' + fmt.evKw(s.max_kw) : '⚡ galia nežinoma', attrs: { title: 'Didžiausia galia' } }),
+        evPriceNode(price, 'price-big')),
+      evTags(conns, s.has_extra_fee, s.fee_note),
+      opts.cheapest ? el('span', { class: 'cheap-tag', text: '👑 Pigiausia' }) : null);
+
+    const chips = conns.slice(0, 4).map((c) => el('span', { class: 'conn-chip pc-' + String(c.power_class || '').toLowerCase(),
+      text: fmt.connName(c.type) + (fmt.num(c.max_kw) ? ' · ' + fmt.evKw(c.max_kw) : '') }));
+    if (conns.length > 4) chips.push(el('span', { class: 'conn-chip more', text: '+' + (conns.length - 4) }));
+
+    const meta = el('div', { class: 'card-meta' },
+      occBadge(s),
+      dist !== null ? el('span', { class: 'dist' }, icon('pin', 'icon-sm'), fmt.distance(dist)) : null);
+
+    main.append(head, priceRow, chips.length ? el('div', { class: 'conn-chips' }, chips) : null, meta);
+    main.addEventListener('click', () => opts.onOpen && opts.onOpen(s));
+    card.append(main, evFavButton(s));
     return card;
   }
 
@@ -553,7 +683,7 @@
   }
 
   KS.ui = {
-    el, svg, clear, $, icon, favs, favButton, segmented, freshBadge, diffBadge, stationCard,
+    el, svg, clear, $, icon, favs, favButton, evFavs, evFavButton, evCard, evTags, evPriceNode, occBadge, segmented, freshBadge, diffBadge, stationCard,
     skeletonList, errorState, emptyState, no98Note, toast, openSheet, closeSheet, initSheet,
     priceChart, dailyStatsChart, get sheetOpen() { return sheet.open; },
   };

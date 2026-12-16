@@ -11,6 +11,24 @@
   /* ---------------------------------------------------------------- Būsena */
   const TABS = ['nearby', 'map', 'cheapest', 'favorites'];
   const pick = (v, allowed, def) => (allowed.indexOf(v) !== -1 ? v : def);
+  const EV_POWER_OPTS = [
+    { id: 'all', label: 'Visi', aria: 'Visos galios' },
+    { id: 'AC', label: 'AC ≤22 kW', aria: 'AC iki 22 kW' },
+    { id: 'DC', label: 'DC', aria: 'DC greitieji' },
+    { id: 'HPC', label: 'HPC 150+', aria: 'HPC nuo 150 kW' },
+  ];
+  const EV_CONN_OPTS = [
+    { id: 'all', label: 'Visi', aria: 'Visos jungtys' },
+    { id: 'CCS2', label: 'CCS2' },
+    { id: 'TYPE2', label: 'Type 2' },
+    { id: 'CHADEMO', label: 'CHAdeMO' },
+  ];
+  const EV_SORTS = [
+    { id: 'price', label: 'Pigiausios' },
+    { id: 'distance', label: 'Artimiausios' },
+    { id: 'power', label: 'Galingiausios' },
+  ];
+  const EV_SOURCE_URL = 'https://ev.vialietuva.lt';
 
   const state = {
     tab: pick(store.get('tab', 'nearby'), TABS, 'nearby'),
@@ -23,6 +41,12 @@
     histDays: pick(store.get('histDays', 7), [7, 30], 7),
     theme: pick(store.get('theme', 'auto'), ['auto', 'light', 'dark'], 'auto'),
     loc: validLoc(store.get('loc', null)),
+    // EV režimas (⚡ EV kuro juostoje). state.fuel lieka paskutinė degalų rūšis.
+    ev: store.get('evMode', false) === true,
+    evPower: pick(store.get('evPower', 'all'), EV_POWER_OPTS.map((o) => o.id), 'all'),
+    evConn: pick(store.get('evConn', 'all'), EV_CONN_OPTS.map((o) => o.id), 'all'),
+    evAvail: store.get('evAvail', false) === true,
+    evSort: pick(store.get('evSort', 'price'), EV_SORTS.map((o) => o.id), 'price'),
   };
   const dirty = { nearby: true, map: true, cheapest: true, favorites: true };
   const seq = { nearby: 0, map: 0, cheapest: 0, stats: 0, favorites: 0, geo: 0, hist: 0 };
@@ -114,15 +138,27 @@
   function fuelOpts() {
     const fuels = cfg.activeFuels();
     if (state.fuel === '98' && fuels.indexOf('98') === -1) fuels.splice(1, 0, '98');
-    return fuels.map((f) => ({ id: f, label: f, aria: fmt.fuelName(f) }));
+    const opts = fuels.map((f) => ({ id: f, label: f, aria: fmt.fuelName(f) }));
+    opts.push({ id: 'EV', label: '⚡ EV', aria: 'Elektromobilių įkrovimas' });
+    return opts;
+  }
+
+  const curFuelId = () => (state.ev ? 'EV' : state.fuel);
+
+  /** Perjungia EV / degalų kontekstinius valdiklius (CSS klasės .ev-only / .fuel-only). */
+  function applyEvMode() {
+    document.body.classList.toggle('ev-mode', state.ev);
+    $('cheapest-title').textContent = state.ev ? 'Pigiausia Lietuvoje · TOP 10 · ⚡ EV' : 'Pigiausia Lietuvoje · TOP 10';
+    $('map').setAttribute('aria-label', state.ev ? 'Įkrovimo stotelių žemėlapis' : 'Degalinių žemėlapis');
   }
 
   function buildFuelSegs() {
     const opts = fuelOpts();
-    segs.fuel = ui.segmented($('fuel-seg'), opts, state.fuel, setFuel);
-    segs.mapFuel = ui.segmented($('map-fuel-seg'), opts, state.fuel, setFuel);
-    segs.cheapFuel = ui.segmented($('cheap-fuel-seg'), opts, state.fuel, setFuel);
-    segs.favFuel = ui.segmented($('fav-fuel-seg'), opts, state.fuel, setFuel);
+    const cur = curFuelId();
+    segs.fuel = ui.segmented($('fuel-seg'), opts, cur, setFuel);
+    segs.mapFuel = ui.segmented($('map-fuel-seg'), opts, cur, setFuel);
+    segs.cheapFuel = ui.segmented($('cheap-fuel-seg'), opts, cur, setFuel);
+    segs.favFuel = ui.segmented($('fav-fuel-seg'), opts, cur, setFuel);
   }
 
   function setShow98(enabled) {
@@ -138,13 +174,82 @@
   }
 
   function setFuel(f) {
-    if (state.fuel === f) return;
-    state.fuel = f;
-    store.set('fuel', f);
+    if (curFuelId() === f) return;
+    if (f === 'EV') {
+      state.ev = true;
+      store.set('evMode', true);
+    } else {
+      state.ev = false;
+      store.set('evMode', false);
+      state.fuel = f;
+      store.set('fuel', f);
+    }
+    applyEvMode();
     ['fuel', 'mapFuel', 'cheapFuel', 'favFuel'].forEach((k) => segs[k] && segs[k].set(f));
     markAllDirty();
     if (f === '98') toast('98 benzino kainų šaltinis (ENA) neteikia');
     if (state.tab === 'map') loadMap(false); else loaders[state.tab]();
+  }
+
+  /* ---- EV filtrai (bendri: Artimiausios, Žemėlapis, Pigiausia LT) ---- */
+  function evFiltersChanged() {
+    markAllDirty();
+    if (state.tab === 'map') loadMap(false); else loaders[state.tab]();
+  }
+
+  function setEvPower(v) {
+    state.evPower = v;
+    store.set('evPower', v);
+    ['evPower', 'evCheapPower', 'evMapPower'].forEach((k) => segs[k] && segs[k].set(v));
+    evFiltersChanged();
+  }
+
+  function setEvConn(v) {
+    state.evConn = v;
+    store.set('evConn', v);
+    ['evConn', 'evCheapConn'].forEach((k) => segs[k] && segs[k].set(v));
+    evFiltersChanged();
+  }
+
+  function setEvAvail(on) {
+    state.evAvail = on;
+    store.set('evAvail', on);
+    $('ev-avail-btn').setAttribute('aria-checked', on ? 'true' : 'false');
+    evFiltersChanged();
+  }
+
+  function initEvFilters() {
+    segs.evPower = ui.segmented($('ev-power-seg'), EV_POWER_OPTS, state.evPower, setEvPower);
+    segs.evCheapPower = ui.segmented($('ev-cheap-power-seg'), EV_POWER_OPTS, state.evPower, setEvPower);
+    segs.evMapPower = ui.segmented($('map-ev-power-seg'), EV_POWER_OPTS, state.evPower, setEvPower);
+    segs.evConn = ui.segmented($('ev-conn-seg'), EV_CONN_OPTS, state.evConn, setEvConn);
+    segs.evCheapConn = ui.segmented($('ev-cheap-conn-seg'), EV_CONN_OPTS, state.evConn, setEvConn);
+    segs.evSort = ui.segmented($('ev-sort-seg'), EV_SORTS, state.evSort, (v) => {
+      state.evSort = v;
+      store.set('evSort', v);
+      dirty.nearby = true;
+      loadNearby();
+    });
+    const btn = $('ev-avail-btn');
+    btn.setAttribute('aria-checked', state.evAvail ? 'true' : 'false');
+    btn.addEventListener('click', () => setEvAvail(btn.getAttribute('aria-checked') !== 'true'));
+  }
+
+  function evFiltersActive() {
+    return state.evPower !== 'all' || state.evConn !== 'all' || state.evAvail;
+  }
+
+  function resetEvFilters() {
+    state.evPower = 'all';
+    state.evConn = 'all';
+    state.evAvail = false;
+    store.set('evPower', 'all');
+    store.set('evConn', 'all');
+    store.set('evAvail', false);
+    ['evPower', 'evCheapPower', 'evMapPower'].forEach((k) => segs[k] && segs[k].set('all'));
+    ['evConn', 'evCheapConn'].forEach((k) => segs[k] && segs[k].set('all'));
+    $('ev-avail-btn').setAttribute('aria-checked', 'false');
+    evFiltersChanged();
   }
 
   /* --------------------------------------------------------------- Vieta */
@@ -380,6 +485,7 @@
         'Paspauskite „📍 Mano vieta“, pasirinkite miestą arba įveskite adresą – parodysime artimiausias degalines ir jų kainas.', null, 'info'));
       return;
     }
+    if (state.ev) { loadEvNearby(); return; }
     if (state.fuel === '98') {
       list.appendChild(fuel98Block());
       return;
@@ -484,9 +590,10 @@
     $('btn-map-search-here').hidden = true;
     if (!center) {
       showMapHint('Paspauskite ◎ (Mano vieta) arba priartinkite norimą vietą ir spauskite „Ieškoti šioje vietoje“.');
-      KS.map.render([], { fuel: state.fuel });
+      if (state.ev) KS.map.renderEv([], {}); else KS.map.render([], { fuel: state.fuel });
       return;
     }
+    if (state.ev) { loadEvMap(center, fit); return; }
     if (state.fuel === '98') {
       showMapHint('98 benzino kainų šaltinis (Lietuvos energetikos agentūra) neteikia. Pasirinkite 95, D arba LPG.');
       KS.map.render([], { fuel: state.fuel, center: [center.lat, center.lon], radius: state.radius, fit });
@@ -531,6 +638,7 @@
   }
 
   function openMapSummary(s) {
+    if (s && typeof s.power_class === 'string') { openEvMapSummary(s); return; }
     const p = fmt.priceOf(s, state.fuel);
     const dist = distanceTo(s);
     const addr = fmt.stationAddress(s);
@@ -658,6 +766,11 @@
     const summary = $('cheapest-summary');
     clear(list);
     clear(summary);
+    if (state.ev) {
+      loadEvStats();
+      loadEvCheapest();
+      return;
+    }
     loadDailyStats();
     if (state.fuel === '98') {
       list.appendChild(fuel98Block());
@@ -700,6 +813,7 @@
     dirty.favorites = false;
     const list = $('favorites-list');
     clear(list);
+    if (state.ev) { loadEvFavorites(); return; }
     const entries = ui.favs.entries();
     const ids = entries.map((e) => e.id);
     if (!ids.length) {
@@ -831,6 +945,347 @@
     }
     ui.openSheet(content, { label: fmt.stationTitle(s) });
     loadHist();
+  }
+
+  /* ===================================================================== EV */
+  /** Pastaba apie EV duomenų šviežumą (statinis režimas): šaltinis nepasiekiamas / be ryšio. */
+  function evStatusNote() {
+    const st = KS.api.evStatus();
+    if (!st || !st.loaded) return null;
+    const t = Date.parse(st.lastSync);
+    const ago = Number.isFinite(t) ? fmt.ago(t) : 'nežinia kada';
+    if (!st.syncOk) return el('p', { class: 'inline-note ev-note', text: 'EV šaltinis laikinai nepasiekiamas – rodomi paskutiniai žinomi duomenys (' + ago + ').' });
+    if (st.fromCache && st.error) return el('p', { class: 'inline-note ev-note', text: 'Nėra ryšio – rodomi išsaugoti EV duomenys (' + ago + ').' });
+    return null;
+  }
+
+  /** Klaida EV įkėlimo metu: 404 (ev.json nėra) -> „EV duomenų nėra“. */
+  function evErrorBox(e, retry) {
+    if (e && e.status === 404 && KS.api.mode === 'static') {
+      return ui.emptyState('EV duomenų nėra',
+        'Šiame duomenų šaltinyje EV stotelių failo (ev.json) dar nėra. Pasirinkite degalų rūšį arba bandykite vėliau.',
+        [el('button', { class: 'btn btn-primary', text: 'Rodyti degalines', attrs: { type: 'button' }, on: { click: () => setFuel(state.fuel === '98' && !cfg.showFuel98 ? 'D' : state.fuel) } })], 'info');
+    }
+    return ui.errorState(e, retry);
+  }
+
+  /** Pigiausios kainos (≥2 kainuotos) žymėjimas. */
+  function evCheapestSet(stations) {
+    const priced = stations.filter((s) => fmt.num(s.min_price) !== null);
+    if (priced.length < 2) return () => false;
+    const min = Math.min(...priced.map((s) => s.min_price));
+    return (s) => fmt.num(s.min_price) !== null && Math.abs(s.min_price - min) < 0.0005;
+  }
+
+  function evFilterSummary() {
+    const parts = [];
+    const pw = EV_POWER_OPTS.find((o) => o.id === state.evPower);
+    const cn = EV_CONN_OPTS.find((o) => o.id === state.evConn);
+    if (state.evPower !== 'all' && pw) parts.push(pw.label);
+    if (state.evConn !== 'all' && cn) parts.push(cn.label);
+    if (state.evAvail) parts.push('tik laisvos');
+    return parts.join(' · ');
+  }
+
+  async function loadEvNearby() {
+    const list = $('nearby-list');
+    const summary = $('nearby-summary');
+    const my = ++seq.nearby;
+    list.appendChild(ui.skeletonList(4));
+    summary.textContent = 'Ieškoma įkrovimo stotelių…';
+    const loc = state.loc;
+    try {
+      const r = await KS.api.evNearby({
+        lat: loc.lat, lon: loc.lon, radius_km: state.radius, power: state.evPower, connector: state.evConn,
+        available_only: state.evAvail, sort: state.evSort, limit: 60,
+      });
+      if (my !== seq.nearby) return;
+      const d = r.data;
+      const stations = Array.isArray(d.stations) ? d.stations : [];
+      clear(list);
+      clear(summary);
+      renderLocLabel(r.cached && fmt.num(d.lat) !== null && (fmt.haversineKm(loc.lat, loc.lon, d.lat, d.lon) || 0) > 1 ? 'rodoma paskutinė išsaugota paieška' : null);
+      const note = evStatusNote();
+      if (note) list.appendChild(note);
+      if (!stations.length) {
+        const actions = [];
+        if (evFiltersActive()) actions.push(el('button', { class: 'btn btn-secondary', text: 'Atstatyti filtrus', attrs: { type: 'button' }, on: { click: resetEvFilters } }));
+        if (state.radius < 25) actions.push(el('button', { class: 'btn btn-primary', text: 'Ieškoti 25 km spinduliu', attrs: { type: 'button' }, on: { click: () => setRadius(25) } }));
+        list.appendChild(ui.emptyState('Šalia įkrovimo stotelių nerasta',
+          'Per ' + state.radius + ' km stotelių pagal pasirinktus filtrus nėra. Pakeiskite filtrus arba padidinkite spindulį.', actions.length ? actions : null, 'info'));
+        return;
+      }
+      const priced = stations.filter((s) => fmt.num(s.min_price) !== null);
+      const isCheap = evCheapestSet(stations);
+      const total = fmt.num(d.total) !== null ? d.total : stations.length;
+      summary.append(el('span', { text: fmt.count(total, 'stotelė', 'stotelės', 'stotelių') + ' per ' + state.radius + ' km' }));
+      if (priced.length) {
+        const min = Math.min(...priced.map((s) => s.min_price));
+        summary.append(el('span', { class: 'sum-sep', text: ' · ' }), el('span', { text: 'nuo ' }), el('strong', { text: fmt.evPrice(min) }));
+      }
+      const fs = evFilterSummary();
+      if (fs) summary.append(el('span', { class: 'sum-sep', text: ' · ' }), el('span', { text: fs }));
+      if (stations.length < total) summary.append(el('span', { class: 'sum-sep', text: ' · ' }), el('span', { text: 'rodoma ' + stations.length }));
+      if (r.cached) summary.append(el('span', { class: 'cached-tag', text: 'išsaugota ' + fmt.ago(r.cachedAt) }));
+      let divider = false;
+      stations.forEach((s) => {
+        if (fmt.num(s.min_price) === null && !divider && priced.length) {
+          divider = true;
+          list.appendChild(el('h3', { class: 'list-divider', text: 'Kaina nenurodyta' }));
+        }
+        list.appendChild(ui.evCard(s, { distanceKm: distanceTo(s), cheapest: isCheap(s), onOpen: openEvStation }));
+      });
+    } catch (e) {
+      if (my !== seq.nearby) return;
+      clear(list);
+      clear(summary);
+      dirty.nearby = true;
+      list.appendChild(evErrorBox(e, () => loadNearby()));
+    }
+  }
+
+  async function loadEvMap(center, fit) {
+    const my = ++seq.map;
+    showMapHint('Kraunamos įkrovimo stotelės…');
+    try {
+      const r = await KS.api.evNearby({
+        lat: center.lat, lon: center.lon, radius_km: state.radius, power: state.evPower, connector: state.evConn,
+        available_only: state.evAvail, sort: 'price', limit: 200,
+      });
+      if (my !== seq.map) return;
+      const stations = Array.isArray(r.data.stations) ? r.data.stations : [];
+      const c = r.cached && fmt.num(r.data.lat) !== null ? { lat: r.data.lat, lon: r.data.lon } : center;
+      KS.map.renderEv(stations, { center: [c.lat, c.lon], radius: state.radius, fit: fit || r.cached });
+      const total = fmt.num(r.data.total) !== null ? r.data.total : stations.length;
+      if (!stations.length) showMapHint('Per ' + state.radius + ' km įkrovimo stotelių nerasta. Pakeiskite filtrus arba padidinkite spindulį skirtuke „Artimiausios“.');
+      else if (r.cached) showMapHint('Rodomi išsaugoti duomenys (' + fmt.ago(r.cachedAt) + ').');
+      else if (total > stations.length) showMapHint('Rodoma ' + stations.length + ' pigiausių iš ' + total + '. Priartinkite ir spauskite „Ieškoti šioje vietoje“.');
+      else showMapHint(null);
+    } catch (e) {
+      if (my !== seq.map) return;
+      dirty.map = true;
+      showMapHint(e && e.status === 404 && KS.api.mode === 'static' ? 'EV duomenų nėra.' : e.message);
+    }
+  }
+
+  async function loadEvCheapest() {
+    const list = $('cheapest-list');
+    const summary = $('cheapest-summary');
+    const my = ++seq.cheapest;
+    list.appendChild(ui.skeletonList(4));
+    try {
+      const r = await KS.api.evCheapest({ power: state.evPower, connector: state.evConn, city: state.cheapCity || null, limit: 10 });
+      if (my !== seq.cheapest) return;
+      const stations = Array.isArray(r.data.stations) ? r.data.stations : [];
+      clear(list);
+      const bits = ['⚡ EV', state.cheapCity || 'Visa Lietuva'];
+      const fs = evFilterSummary();
+      if (fs) bits.push(fs);
+      summary.append(el('span', { text: bits.join(' · ') }));
+      if (r.cached) summary.append(el('span', { class: 'cached-tag', text: 'išsaugota ' + fmt.ago(r.cachedAt) }));
+      const note = evStatusNote();
+      if (note) list.appendChild(note);
+      if (!stations.length) {
+        const actions = evFiltersActive() ? [el('button', { class: 'btn btn-secondary', text: 'Atstatyti filtrus', attrs: { type: 'button' }, on: { click: resetEvFilters } })] : null;
+        list.appendChild(ui.emptyState('Kainų nerasta', 'Pagal pasirinktus filtrus stotelių su žinoma kaina nėra. Pabandykite kitą miestą ar filtrus.', actions, 'info'));
+        return;
+      }
+      stations.forEach((s, i) => list.appendChild(ui.evCard(s, {
+        distanceKm: distanceTo(s), rank: i + 1, cheapest: i === 0, onOpen: openEvStation,
+      })));
+    } catch (e) {
+      if (my !== seq.cheapest) return;
+      clear(list);
+      dirty.cheapest = true;
+      list.appendChild(evErrorBox(e, () => loadCheapest()));
+    }
+  }
+
+  async function loadEvStats() {
+    const box = $('lt-stats');
+    clear(box);
+    box.hidden = false;
+    const my = ++seq.stats;
+    box.appendChild(el('div', { class: 'sk sk-title', attrs: { 'aria-hidden': 'true' } }));
+    try {
+      const r = await KS.api.evDailyStats(state.evPower, state.statsDays);
+      if (my !== seq.stats) return;
+      const d = r.data;
+      const points = Array.isArray(d.points) ? d.points : [];
+      clear(box);
+      const latest = points.length ? points[points.length - 1] : null;
+      if (!latest) { box.hidden = true; return; }
+
+      const periodSeg = el('div', { class: 'seg seg-sm stats-days', attrs: { role: 'radiogroup', 'aria-label': 'Statistikos laikotarpis' } });
+      ui.segmented(periodSeg, cfg.STATS_DAYS, state.statsDays, (v) => {
+        state.statsDays = v;
+        store.set('statsDays', v);
+        loadEvStats();
+      });
+      const pw = EV_POWER_OPTS.find((o) => o.id === state.evPower);
+      const head = el('div', { class: 'stats-head' },
+        el('div', { class: 'stats-titles' },
+          el('h3', { class: 'stats-title', text: 'Lietuvos EV statistika · ' + (state.evPower === 'all' ? 'visos' : pw.label) + ' (€/kWh)' }),
+          el('span', { class: 'stats-sub', text: latest.date + ' · ' + fmt.count(latest.count || 0, 'stotelė', 'stotelės', 'stotelių') })),
+        periodSeg);
+      const where = (o, c) => [c, o].filter(Boolean).join(' · ') || 'Lietuva';
+      const kpis = el('div', { class: 'stats-kpis' },
+        el('div', { class: 'stats-kpi kpi-min' },
+          el('span', { class: 'kpi-label', text: 'Žemiausia' }),
+          el('strong', { class: 'kpi-val', text: fmt.price(latest.min) }),
+          el('span', { class: 'kpi-meta', text: where(latest.min_operator, latest.min_city) })),
+        el('div', { class: 'stats-kpi kpi-avg' },
+          el('span', { class: 'kpi-label', text: 'Vidurkis' }),
+          el('strong', { class: 'kpi-val', text: fmt.price(latest.avg) }),
+          el('span', { class: 'kpi-meta', text: latest.median ? 'mediana ' + fmt.price(latest.median) : 'Lietuva' })),
+        el('div', { class: 'stats-kpi kpi-max' },
+          el('span', { class: 'kpi-label', text: 'Aukščiausia' }),
+          el('strong', { class: 'kpi-val', text: fmt.price(latest.max) }),
+          el('span', { class: 'kpi-meta', text: where(latest.max_operator, latest.max_city) })));
+      box.append(head, kpis);
+
+      const chart = points.length >= 2 ? ui.dailyStatsChart({
+        points: points.map((x) => ({ date: x.date, min_price: x.min, avg_price: x.avg, max_price: x.max })),
+      }) : null;
+      if (chart) {
+        box.appendChild(chart);
+        box.appendChild(el('div', { class: 'stats-legend' },
+          el('span', { class: 'st-lg st-lg-min' }, el('i', { attrs: { 'aria-hidden': 'true' } }), 'Žemiausia'),
+          el('span', { class: 'st-lg st-lg-avg' }, el('i', { attrs: { 'aria-hidden': 'true' } }), 'Vidurkis'),
+          el('span', { class: 'st-lg st-lg-max' }, el('i', { attrs: { 'aria-hidden': 'true' } }), 'Aukščiausia'),
+          el('span', { class: 'st-lg-days', text: fmt.count(points.length, 'diena', 'dienos', 'dienų') })));
+      } else {
+        box.appendChild(el('p', { class: 'stats-note', text: 'EV kainų statistika kaupiama – kreivė atsiras sukauptus bent 2 dienas. Į statistiką įtraukiamos tik žinomos mokamos kainos.' }));
+      }
+    } catch (e) {
+      if (my !== seq.stats) return;
+      clear(box);
+      box.hidden = true;
+    }
+  }
+
+  async function loadEvFavorites() {
+    const list = $('favorites-list');
+    const ids = ui.evFavs.list();
+    if (!ids.length) {
+      list.appendChild(ui.emptyState('Dar neturite mėgstamų stotelių',
+        'Paspauskite ☆ žvaigždutę ant bet kurios įkrovimo stotelės kortelės ar detaliame lange – ji atsiras čia.',
+        [el('button', { class: 'btn btn-primary', text: 'Rasti artimiausias', attrs: { type: 'button' }, on: { click: () => showTab('nearby') } })]));
+      return;
+    }
+    const my = ++seq.favorites;
+    list.appendChild(ui.skeletonList(Math.min(ids.length, 3)));
+    try {
+      const r = await KS.api.evBatch(ids);
+      if (my !== seq.favorites) return;
+      const byId = {};
+      (Array.isArray(r.data.stations) ? r.data.stations : []).forEach((s) => { byId[s.id] = s; });
+      const stations = ui.evFavs.list().map((k) => byId[k]).filter(Boolean);
+      clear(list);
+      const note = evStatusNote();
+      if (note) list.appendChild(note);
+      if (r.cached) list.appendChild(el('p', { class: 'inline-note', text: 'Rodomi išsaugoti duomenys (' + fmt.ago(r.cachedAt) + ').' }));
+      if (!stations.length) {
+        list.appendChild(ui.emptyState('Stotelių duomenų nėra', 'Išsaugotų stotelių šiuo metu rasti nepavyko. Bandykite vėliau.', null, 'info'));
+        return;
+      }
+      const isCheap = evCheapestSet(stations);
+      stations.forEach((s) => list.appendChild(ui.evCard(s, { distanceKm: distanceTo(s), cheapest: isCheap(s), onOpen: openEvStation })));
+      const miss = Array.isArray(r.data.missing) ? r.data.missing.length : ids.length - stations.length;
+      if (miss > 0) list.appendChild(el('p', { class: 'inline-note', text: fmt.count(miss, 'išsaugota stotelė', 'išsaugotos stotelės', 'išsaugotų stotelių') + ' šiuo metu duomenyse nerasta.' }));
+    } catch (e) {
+      if (my !== seq.favorites) return;
+      clear(list);
+      dirty.favorites = true;
+      list.appendChild(evErrorBox(e, () => loadFavorites()));
+    }
+  }
+
+  function evSourceLine(cls) {
+    return el('p', { class: cls || 'source-note' }, 'EV: ',
+      el('a', { text: 'AB „Via Lietuva“', attrs: { href: EV_SOURCE_URL, target: '_blank', rel: 'noopener noreferrer' } }),
+      ' (CC BY 4.0)');
+  }
+
+  function openEvMapSummary(s) {
+    const price = fmt.num(s.min_price);
+    const dist = distanceTo(s);
+    const addr = [s.operator, fmt.evAddress(s)].filter(Boolean).join(' · ');
+    const box = el('div', { class: 'sheet-summary' },
+      el('div', { class: 'sheet-head' },
+        el('div', { class: 'sheet-titles' },
+          el('h2', { class: 'sheet-title', text: fmt.evTitle(s), attrs: { id: 'sheet-title' } }),
+          addr ? el('p', { class: 'sheet-sub', text: addr }) : null),
+        ui.evFavButton(s, 'in-sheet')),
+      el('div', { class: 'sum-price-row' },
+        fmt.num(s.max_kw) ? el('span', { class: 'fuel-tag ev-tag', text: '⚡ ' + fmt.evKw(s.max_kw) }) : null,
+        ui.evPriceNode(price, 'price-big'),
+        dist !== null ? el('span', { class: 'dist' }, ui.icon('pin', 'icon-sm'), fmt.distance(dist)) : null),
+      el('div', { class: 'ev-big-row' }, ui.occBadge(s), ui.evTags(s.connectors, s.has_extra_fee, s.fee_note)),
+      el('div', { class: 'sum-actions' },
+        el('button', { class: 'btn btn-primary', text: 'Daugiau', attrs: { type: 'button' }, on: { click: () => openEvStation(s) } }),
+        navButtons(s, true)));
+    ui.openSheet(box, { compact: true, label: fmt.evTitle(s) });
+  }
+
+  /** Detalus EV stotelės langas: jungčių grupės, mokesčiai, ★, Waze / Google Maps. */
+  function openEvStation(s) {
+    const price = fmt.num(s.min_price);
+    const dist = distanceTo(s);
+    const conns = Array.isArray(s.connectors) ? s.connectors : [];
+    const addr = [s.operator, fmt.evAddress(s)].filter(Boolean).join(' · ');
+
+    const rows = el('div', { class: 'ev-conn-list', attrs: { role: 'list' } });
+    conns.forEach((c) => {
+      const cp = fmt.num(c.price_kwh);
+      const free = cp === 0;
+      const avail = fmt.num(c.available) || 0;
+      const tot = fmt.num(c.total) || 0;
+      rows.appendChild(el('div', { class: 'ev-conn-row', attrs: { role: 'listitem' } },
+        el('span', { class: 'ev-conn-name', text: fmt.connName(c.type) + ' · ' + fmt.powerName(c.power_class) + (fmt.num(c.max_kw) ? ' · ' + fmt.evKw(c.max_kw) : '') }),
+        el('span', { class: 'ev-conn-price' + (free ? ' free' : cp === null ? ' none' : ''), text: fmt.evPrice(cp) }),
+        el('div', { class: 'ev-conn-sub' },
+          el('span', { class: 'fresh-badge small ' + (avail > 0 ? 'fresh' : 'aging') },
+            el('span', { class: 'fresh-dot', text: avail > 0 ? '🟢' : '🟠', attrs: { 'aria-hidden': 'true' } }),
+            el('span', { text: avail + '/' + tot + ' laisvos' })),
+          c.time_of_day ? el('span', { class: 'ev-chip tod', text: 'dabar*' }) : null,
+          c.fee_note ? el('span', { text: c.fee_note }) : null)));
+    });
+
+    const feeNotes = [];
+    conns.forEach((c) => { if (c.fee_note && feeNotes.indexOf(c.fee_note) === -1) feeNotes.push(c.fee_note); });
+    const hasTod = conns.some((c) => c && c.time_of_day);
+
+    const updated = Date.parse(s.updated_at || s.checked_at || '');
+    const occ = fmt.evOccupancy(s);
+    const detailCounts = [];
+    if (fmt.num(s.down) > 0) detailCounts.push('neveikia: ' + s.down);
+    if (fmt.num(s.unknown) > 0) detailCounts.push('būsena nežinoma: ' + s.unknown);
+
+    const content = el('div', { class: 'detail ev-detail' },
+      el('div', { class: 'sheet-head' },
+        el('div', { class: 'sheet-titles' },
+          el('h2', { class: 'sheet-title', text: fmt.evTitle(s), attrs: { id: 'sheet-title' } }),
+          addr ? el('p', { class: 'sheet-sub', text: addr }) : null,
+          dist !== null ? el('p', { class: 'sheet-dist' }, ui.icon('pin', 'icon-sm'), fmt.distance(dist) + ' nuo ' + (state.loc ? state.loc.label : 'jūsų')) : null),
+        ui.evFavButton(s, 'in-sheet')),
+      el('div', { class: 'ev-big-row' },
+        fmt.num(s.max_kw) ? el('span', { class: 'fuel-tag ev-tag', text: '⚡ ' + fmt.evKw(s.max_kw) }) : null,
+        ui.evPriceNode(price, 'price-big'),
+        ui.evTags(conns, false, null)),
+      el('div', { class: 'ev-big-row' }, ui.occBadge(s),
+        detailCounts.length ? el('span', { class: 'muted small', text: detailCounts.join(' · ') }) : null),
+      navButtons(s, false),
+      el('h3', { class: 'section-title', text: 'Jungtys' }),
+      rows,
+      feeNotes.length || s.has_extra_fee ? el('h3', { class: 'section-title', text: 'Papildomi mokesčiai' }) : null,
+      feeNotes.length ? el('div', { class: 'ev-fee-list' }, feeNotes.map((n) => el('p', { class: 'ev-fee-note', text: n }))) : null,
+      hasTod ? el('p', { class: 'field-help', text: '* Kaina keičiasi pagal paros laiką – rodoma duomenų atnaujinimo momento kaina.' }) : null,
+      el('p', { class: 'ev-sheet-meta', text: Number.isFinite(updated)
+        ? 'Duomenys atnaujinti ' + fmt.ago(updated) + '. Kaina – €/kWh su PVM (pigiausia jungtis), be lojalumo nuolaidų.'
+        : 'Kaina – €/kWh su PVM (pigiausia jungtis), be lojalumo nuolaidų.' }),
+      evSourceLine('source-note'));
+    ui.openSheet(content, { label: fmt.evTitle(s) });
   }
 
   /* ------------------------------------------------------------ Nustatymai */
@@ -969,6 +1424,8 @@
           (Array.isArray(idx) ? idx : []).forEach((k) => store.remove('c:' + k));
           store.remove('cacheIndex');
           store.remove('static.latest');
+          store.remove('static.ev');
+          store.remove('static.evstats');
           toast('Išsaugoti duomenys išvalyti');
         },
       },
@@ -986,6 +1443,9 @@
       el('h3', { class: 'section-title', text: 'Kuro rūšys · 98 benzinas (opcija)' }),
       el('p', { class: 'field-help', text: 'ENA šaltinis 98 benzino kainų neteikia, todėl pagal nutylėjimą jis paslėptas.' }),
       fuel98Seg,
+      el('h3', { class: 'section-title', text: '⚡ EV įkrovimo stotelės' }),
+      el('p', { class: 'field-help', text: 'EV duomenys kraunami tik pasirinkus „⚡ EV“ kuro juostoje. Mėgstamos EV stotelės saugomos atskirai nuo degalinių.' }),
+      evSourceLine('source-note ev-source-settings'),
       el('h3', { class: 'section-title', text: 'Duomenys' }),
       el('p', { class: 'field-help', text: 'Praradus ryšį kelyje rodomi paskutiniai išsaugoti duomenys (HTTPS režime – visos Lietuvos degalinės).' }),
       clearBtn,
@@ -1069,7 +1529,7 @@
    *   ?lat=54.6872&lon=25.2797[&label=...]  – vieta
    *   ?city=Vilnius                         – greitasis miestas
    *   ?tab=nearby|map|cheapest|favorites    – skirtukas
-   *   ?fuel=95|98|D|LPG                     – kuro rūšis
+   *   ?fuel=95|98|D|LPG|EV                  – kuro rūšis (EV – ⚡ įkrovimo režimas)
    *   ?theme=light|dark|auto                – spalvų režimas (tik šiai sesijai)
    */
   function readUrlParams() {
@@ -1094,6 +1554,7 @@
     }
     if (TABS.indexOf(q.get('tab')) !== -1) out.tab = q.get('tab');
     if (cfg.FUELS.indexOf(q.get('fuel')) !== -1) out.fuel = q.get('fuel');
+    if (q.get('fuel') === 'EV') out.ev = true;
     if (['light', 'dark', 'auto'].indexOf(q.get('theme')) !== -1) out.theme = q.get('theme');
     return out;
   }
@@ -1106,10 +1567,16 @@
     if (darkMq && darkMq.addEventListener) darkMq.addEventListener('change', () => applyTheme(state.theme, false));
     $('btn-theme').addEventListener('click', cycleTheme);
     $('btn-settings').addEventListener('click', () => openSettings());
-    if (params.fuel) state.fuel = params.fuel;
+    if (params.fuel) { state.fuel = params.fuel; state.ev = false; }
+    if (params.ev) state.ev = true;
+    applyEvMode();
     if (params.loc) state.loc = validLoc(params.loc);
 
     buildFuelSegs();
+    initEvFilters();
+    document.querySelectorAll('.ev-source').forEach((n) => {
+      n.append('EV: ', el('a', { text: 'AB „Via Lietuva“', attrs: { href: EV_SOURCE_URL, target: '_blank', rel: 'noopener noreferrer' } }), ' (CC BY 4.0) · Žemėlapis © OpenStreetMap');
+    });
     segs.radius = ui.segmented($('radius-seg'), cfg.RADII.map((r) => ({ id: r, label: r + ' km' })), state.radius, setRadius);
     segs.sort = ui.segmented($('sort-seg'), cfg.SORTS, state.sort, (v) => {
       state.sort = v;
@@ -1145,6 +1612,10 @@
     document.addEventListener('ks:favs', () => {
       dirty.favorites = true;
       if (state.tab === 'favorites' && !ui.sheetOpen) loadFavorites();
+    });
+    document.addEventListener('ks:evfavs', () => {
+      dirty.favorites = true;
+      if (state.tab === 'favorites' && state.ev && !ui.sheetOpen) loadFavorites();
     });
     document.addEventListener('visibilitychange', () => {
       if (document.hidden) { hiddenAt = Date.now(); return; }

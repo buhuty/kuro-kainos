@@ -65,12 +65,27 @@
           <span class="filter-label" id="radius-label">Spindulys</span>
           <div class="seg seg-sm" id="radius-seg" role="radiogroup" aria-labelledby="radius-label"></div>
         </div>
-        <div class="seg seg-sm" id="sort-seg" role="radiogroup" aria-label="Rūšiavimas"></div>
+        <div class="seg seg-sm fuel-only" id="sort-seg" role="radiogroup" aria-label="Rūšiavimas"></div>
+        <div class="ev-only ev-filters" id="ev-filters">
+          <div class="filter-row">
+            <span class="filter-label" id="ev-power-label">Galia</span>
+            <div class="seg seg-sm" id="ev-power-seg" role="radiogroup" aria-labelledby="ev-power-label"></div>
+          </div>
+          <div class="filter-row">
+            <span class="filter-label" id="ev-conn-label">Jungtis</span>
+            <div class="seg seg-sm" id="ev-conn-seg" role="radiogroup" aria-labelledby="ev-conn-label"></div>
+          </div>
+          <button type="button" class="toggle-btn" id="ev-avail-btn" role="switch" aria-checked="false">
+            <span class="toggle-box" aria-hidden="true"></span><span>Tik laisvos</span>
+          </button>
+          <div class="seg seg-sm" id="ev-sort-seg" role="radiogroup" aria-label="Rūšiavimas"></div>
+        </div>
       </div>
 
       <div class="list-summary" id="nearby-summary" aria-live="polite"></div>
       <div class="list" id="nearby-list"></div>
-      <p class="source-note">Kainos: Lietuvos energetikos agentūra (be lojalumo nuolaidų) · Žemėlapis © OpenStreetMap</p>
+      <p class="source-note fuel-only">Kainos: Lietuvos energetikos agentūra (be lojalumo nuolaidų) · Žemėlapis © OpenStreetMap</p>
+      <p class="source-note ev-only ev-source"></p>
     </section>
 
     <!-- ŽEMĖLAPIS -->
@@ -79,6 +94,7 @@
         <div id="map" class="map" role="application" aria-label="Degalinių žemėlapis"></div>
         <div class="map-top">
           <div class="seg seg-map" id="map-fuel-seg" role="radiogroup" aria-label="Kuro rūšis žemėlapyje"></div>
+          <div class="seg seg-sm seg-map ev-only" id="map-ev-power-seg" role="radiogroup" aria-label="Galia žemėlapyje"></div>
           <button type="button" class="btn btn-pill" id="btn-map-search-here" hidden>Ieškoti šioje vietoje</button>
           <div class="map-hint" id="map-hint" role="status" aria-live="polite" hidden></div>
         </div>
@@ -90,22 +106,31 @@
 
     <!-- PIGIAUSIA LT -->
     <section class="panel" id="panel-cheapest" data-tab="cheapest" aria-labelledby="tab-cheapest" hidden>
-      <h2 class="panel-title">Pigiausia Lietuvoje · TOP 10</h2>
+      <h2 class="panel-title" id="cheapest-title">Pigiausia Lietuvoje · TOP 10</h2>
       <div class="filters">
         <div class="seg" id="cheap-fuel-seg" role="radiogroup" aria-label="Kuro rūšis"></div>
         <div class="filter-row">
           <label class="filter-label" for="city-select">Miestas</label>
           <select id="city-select" class="input select"></select>
         </div>
-        <div class="filter-row">
+        <div class="filter-row fuel-only" id="age-row">
           <span class="filter-label" id="age-label">Šviežumas</span>
           <div class="seg seg-sm" id="age-seg" role="radiogroup" aria-labelledby="age-label"></div>
+        </div>
+        <div class="filter-row ev-only">
+          <span class="filter-label" id="ev-cheap-power-label">Galia</span>
+          <div class="seg seg-sm" id="ev-cheap-power-seg" role="radiogroup" aria-labelledby="ev-cheap-power-label"></div>
+        </div>
+        <div class="filter-row ev-only">
+          <span class="filter-label" id="ev-cheap-conn-label">Jungtis</span>
+          <div class="seg seg-sm" id="ev-cheap-conn-seg" role="radiogroup" aria-labelledby="ev-cheap-conn-label"></div>
         </div>
       </div>
       <div class="stats-card" id="lt-stats" aria-live="polite"></div>
       <div class="list-summary" id="cheapest-summary" aria-live="polite"></div>
       <div class="list" id="cheapest-list"></div>
-      <p class="source-note">Kainos: Lietuvos energetikos agentūra (be lojalumo nuolaidų) · Žemėlapis © OpenStreetMap</p>
+      <p class="source-note fuel-only">Kainos: Lietuvos energetikos agentūra (be lojalumo nuolaidų) · Žemėlapis © OpenStreetMap</p>
+      <p class="source-note ev-only ev-source"></p>
     </section>
 
     <!-- MANO DEGALINĖS -->
@@ -115,7 +140,8 @@
         <div class="seg" id="fav-fuel-seg" role="radiogroup" aria-label="Kuro rūšis"></div>
       </div>
       <div class="list" id="favorites-list"></div>
-      <p class="source-note">Kainos: Lietuvos energetikos agentūra (be lojalumo nuolaidų) · Žemėlapis © OpenStreetMap</p>
+      <p class="source-note fuel-only">Kainos: Lietuvos energetikos agentūra (be lojalumo nuolaidų) · Žemėlapis © OpenStreetMap</p>
+      <p class="source-note ev-only ev-source"></p>
     </section>
   </main>
 

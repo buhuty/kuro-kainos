@@ -1,0 +1,781 @@
+{
+ "timestamp": "2026-12-16T15:29:29Z",
+ "status_code": 1000,
+ "status_message": "Success",
+ "_fixture_note": "Real Via Lietuva OCPI 2.3.0 /tariffs records (CC BY 4.0), trimmed (<=16 elements/tariff); id=SYNTH-FREE and the PLN tariff are test-only additions",
+ "data": [
+  {
+   "country_code": "LT",
+   "party_id": "ETR",
+   "id": "e646ae6ae8a9c82053aec0cedabbe9dc",
+   "name": null,
+   "currency": "EUR",
+   "tariff_alt_url": null,
+   "tariff_alt_text": null,
+   "min_price": null,
+   "max_price": null,
+   "elements": [
+    {
+     "price_components": [
+      {
+       "price": "0.4000",
+       "type": "ENERGY",
+       "step_size": 1,
+       "vat": null
+      }
+     ]
+    }
+   ],
+   "end_date_time": null,
+   "tax_included": null,
+   "last_updated": "2026-11-18 13:09:36"
+  },
+  {
+   "country_code": "LT",
+   "party_id": "LLT",
+   "id": "0261b170f153ff0a52de95aa02867b90",
+   "name": null,
+   "currency": "EUR",
+   "tariff_alt_url": null,
+   "tariff_alt_text": null,
+   "min_price": null,
+   "max_price": null,
+   "elements": [
+    {
+     "price_components": [
+      {
+       "price": "0.3600",
+       "type": "ENERGY",
+       "step_size": 1,
+       "vat": null
+      }
+     ]
+    }
+   ],
+   "end_date_time": null,
+   "tax_included": null,
+   "last_updated": "2026-11-18 13:09:36"
+  },
+  {
+   "country_code": "LT",
+   "party_id": "441",
+   "id": "5",
+   "name": null,
+   "currency": "EUR",
+   "tariff_alt_url": null,
+   "tariff_alt_text": null,
+   "min_price": null,
+   "max_price": null,
+   "elements": [
+    {
+     "price_components": [
+      {
+       "price": "0.2700",
+       "type": "ENERGY",
+       "step_size": 1,
+       "vat": "21.0000"
+      }
+     ]
+    }
+   ],
+   "end_date_time": null,
+   "tax_included": null,
+   "last_updated": "2026-01-01 18:15:08"
+  },
+  {
+   "country_code": "LT",
+   "party_id": "STR",
+   "id": "2337",
+   "name": null,
+   "currency": "EUR",
+   "tariff_alt_url": null,
+   "tariff_alt_text": null,
+   "min_price": null,
+   "max_price": null,
+   "elements": [
+    {
+     "price_components": [
+      {
+       "price": "0.2300",
+       "type": "FLAT",
+       "step_size": 1,
+       "vat": null
+      },
+      {
+       "price": "0.3990",
+       "type": "ENERGY",
+       "step_size": 1,
+       "vat": null
+      }
+     ]
+    }
+   ],
+   "end_date_time": null,
+   "tax_included": "YES",
+   "last_updated": "2026-12-16 15:22:20"
+  },
+  {
+   "country_code": "LT",
+   "party_id": "IKR",
+   "id": "4",
+   "name": null,
+   "currency": "EUR",
+   "tariff_alt_url": null,
+   "tariff_alt_text": null,
+   "min_price": null,
+   "max_price": null,
+   "elements": [
+    {
+     "price_components": [
+      {
+       "price": "0.0000",
+       "type": "FLAT",
+       "step_size": 1,
+       "vat": "21.0000"
+      }
+     ]
+    }
+   ],
+   "end_date_time": null,
+   "tax_included": null,
+   "last_updated": "2026-05-22 07:53:10"
+  },
+  {
+   "country_code": "LT",
+   "party_id": "441",
+   "id": "183",
+   "name": null,
+   "currency": "EUR",
+   "tariff_alt_url": null,
+   "tariff_alt_text": null,
+   "min_price": null,
+   "max_price": null,
+   "elements": [
+    {
+     "price_components": [
+      {
+       "price": "0.0000",
+       "type": "PARKING_TIME",
+       "step_size": 1,
+       "vat": "0.0000"
+      }
+     ],
+     "restrictions": {
+      "max_duration": 900
+     }
+    },
+    {
+     "price_components": [
+      {
+       "price": "0.2900",
+       "type": "ENERGY",
+       "step_size": 1,
+       "vat": "21.0000"
+      },
+      {
+       "price": "2.4800",
+       "type": "PARKING_TIME",
+       "step_size": 1,
+       "vat": "21.0000"
+      }
+     ],
+     "restrictions": {
+      "start_time": "08:00:00",
+      "end_time": "18:00:00"
+     }
+    },
+    {
+     "price_components": [
+      {
+       "price": "0.2900",
+       "type": "ENERGY",
+       "step_size": 1,
+       "vat": "21.0000"
+      }
+     ]
+    }
+   ],
+   "end_date_time": null,
+   "tax_included": null,
+   "last_updated": "2025-12-04 13:20:03"
+  },
+  {
+   "country_code": "LT",
+   "party_id": "441",
+   "id": "29",
+   "name": null,
+   "currency": "EUR",
+   "tariff_alt_url": null,
+   "tariff_alt_text": null,
+   "min_price": null,
+   "max_price": null,
+   "elements": [
+    {
+     "price_components": [
+      {
+       "price": "0.2479",
+       "type": "FLAT",
+       "step_size": 1,
+       "vat": "21.0000"
+      }
+     ]
+    },
+    {
+     "price_components": [
+      {
+       "price": "0.0000",
+       "type": "PARKING_TIME",
+       "step_size": 1,
+       "vat": "21.0000"
+      }
+     ],
+     "restrictions": {
+      "max_duration": 900
+     }
+    },
+    {
+     "price_components": [
+      {
+       "price": "0.2893",
+       "type": "ENERGY",
+       "step_size": 1,
+       "vat": "21.0000"
+      },
+      {
+       "price": "1.9835",
+       "type": "PARKING_TIME",
+       "step_size": 1,
+       "vat": "21.0000"
+      }
+     ],
+     "restrictions": {
+      "start_time": "09:00:00",
+      "end_time": "23:00:00"
+     }
+    },
+    {
+     "price_components": [
+      {
+       "price": "0.2893",
+       "type": "ENERGY",
+       "step_size": 1,
+       "vat": "21.0000"
+      }
+     ]
+    }
+   ],
+   "end_date_time": null,
+   "tax_included": null,
+   "last_updated": "2025-12-02 15:46:19"
+  },
+  {
+   "country_code": "LT",
+   "party_id": "008",
+   "id": "464",
+   "name": null,
+   "currency": "EUR",
+   "tariff_alt_url": null,
+   "tariff_alt_text": null,
+   "min_price": null,
+   "max_price": null,
+   "elements": [
+    {
+     "price_components": [
+      {
+       "price": "0.3400",
+       "type": "ENERGY",
+       "step_size": 1,
+       "vat": "21.0000"
+      }
+     ]
+    }
+   ],
+   "end_date_time": null,
+   "tax_included": "NO",
+   "last_updated": "2026-12-11 19:59:51"
+  },
+  {
+   "country_code": "LT",
+   "party_id": "441",
+   "id": "38146da2-ffdf-11ef-8e76-0a58a9feac0d",
+   "name": null,
+   "currency": "EUR",
+   "tariff_alt_url": null,
+   "tariff_alt_text": null,
+   "min_price": null,
+   "max_price": null,
+   "elements": [
+    {
+     "price_components": [
+      {
+       "price": "0.3800",
+       "type": "ENERGY",
+       "step_size": 1,
+       "vat": null
+      }
+     ]
+    }
+   ],
+   "end_date_time": null,
+   "tax_included": null,
+   "last_updated": "2025-03-13 07:46:05"
+  },
+  {
+   "country_code": "LT",
+   "party_id": "E85",
+   "id": "26b2affa16d491a1fb8591b79cd4905a",
+   "name": null,
+   "currency": "EUR",
+   "tariff_alt_url": null,
+   "tariff_alt_text": null,
+   "min_price": null,
+   "max_price": null,
+   "elements": [
+    {
+     "price_components": [
+      {
+       "price": "0.4050",
+       "type": "ENERGY",
+       "step_size": 1000,
+       "vat": "21.0000"
+      }
+     ],
+     "restrictions": {
+      "start_time": "00:00:00",
+      "end_time": "23:59:00",
+      "max_duration": 86400,
+      "day_of_week": [
+       "MONDAY"
+      ]
+     }
+    },
+    {
+     "price_components": [
+      {
+       "price": "0.4050",
+       "type": "ENERGY",
+       "step_size": 1000,
+       "vat": "21.0000"
+      }
+     ],
+     "restrictions": {
+      "start_time": "00:00:00",
+      "end_time": "23:59:00",
+      "min_duration": 86400,
+      "max_duration": 172800,
+      "day_of_week": [
+       "MONDAY"
+      ]
+     }
+    },
+    {
+     "price_components": [
+      {
+       "price": "0.4050",
+       "type": "ENERGY",
+       "step_size": 1000,
+       "vat": "21.0000"
+      }
+     ],
+     "restrictions": {
+      "start_time": "00:00:00",
+      "end_time": "23:59:00",
+      "max_duration": 86400,
+      "day_of_week": [
+       "TUESDAY"
+      ]
+     }
+    },
+    {
+     "price_components": [
+      {
+       "price": "0.4050",
+       "type": "ENERGY",
+       "step_size": 1000,
+       "vat": "21.0000"
+      }
+     ],
+     "restrictions": {
+      "start_time": "00:00:00",
+      "end_time": "23:59:00",
+      "min_duration": 86400,
+      "max_duration": 172800,
+      "day_of_week": [
+       "TUESDAY"
+      ]
+     }
+    },
+    {
+     "price_components": [
+      {
+       "price": "0.4050",
+       "type": "ENERGY",
+       "step_size": 1000,
+       "vat": "21.0000"
+      }
+     ],
+     "restrictions": {
+      "start_time": "00:00:00",
+      "end_time": "23:59:00",
+      "max_duration": 86400,
+      "day_of_week": [
+       "WEDNESDAY"
+      ]
+     }
+    },
+    {
+     "price_components": [
+      {
+       "price": "0.4050",
+       "type": "ENERGY",
+       "step_size": 1000,
+       "vat": "21.0000"
+      }
+     ],
+     "restrictions": {
+      "start_time": "00:00:00",
+      "end_time": "23:59:00",
+      "min_duration": 86400,
+      "max_duration": 172800,
+      "day_of_week": [
+       "WEDNESDAY"
+      ]
+     }
+    },
+    {
+     "price_components": [
+      {
+       "price": "0.4050",
+       "type": "ENERGY",
+       "step_size": 1000,
+       "vat": "21.0000"
+      }
+     ],
+     "restrictions": {
+      "start_time": "00:00:00",
+      "end_time": "23:59:00",
+      "max_duration": 86400,
+      "day_of_week": [
+       "THURSDAY"
+      ]
+     }
+    },
+    {
+     "price_components": [
+      {
+       "price": "0.4050",
+       "type": "ENERGY",
+       "step_size": 1000,
+       "vat": "21.0000"
+      }
+     ],
+     "restrictions": {
+      "start_time": "00:00:00",
+      "end_time": "23:59:00",
+      "min_duration": 86400,
+      "max_duration": 172800,
+      "day_of_week": [
+       "THURSDAY"
+      ]
+     }
+    },
+    {
+     "price_components": [
+      {
+       "price": "0.4050",
+       "type": "ENERGY",
+       "step_size": 1000,
+       "vat": "21.0000"
+      }
+     ],
+     "restrictions": {
+      "start_time": "00:00:00",
+      "end_time": "23:59:00",
+      "max_duration": 86400,
+      "day_of_week": [
+       "FRIDAY"
+      ]
+     }
+    },
+    {
+     "price_components": [
+      {
+       "price": "0.4050",
+       "type": "ENERGY",
+       "step_size": 1000,
+       "vat": "21.0000"
+      }
+     ],
+     "restrictions": {
+      "start_time": "00:00:00",
+      "end_time": "23:59:00",
+      "min_duration": 86400,
+      "max_duration": 172800,
+      "day_of_week": [
+       "FRIDAY"
+      ]
+     }
+    },
+    {
+     "price_components": [
+      {
+       "price": "0.4050",
+       "type": "ENERGY",
+       "step_size": 1000,
+       "vat": "21.0000"
+      }
+     ],
+     "restrictions": {
+      "start_time": "00:00:00",
+      "end_time": "23:59:00",
+      "max_duration": 86400,
+      "day_of_week": [
+       "SATURDAY"
+      ]
+     }
+    },
+    {
+     "price_components": [
+      {
+       "price": "0.4050",
+       "type": "ENERGY",
+       "step_size": 1000,
+       "vat": "21.0000"
+      }
+     ],
+     "restrictions": {
+      "start_time": "00:00:00",
+      "end_time": "23:59:00",
+      "min_duration": 86400,
+      "max_duration": 172800,
+      "day_of_week": [
+       "SATURDAY"
+      ]
+     }
+    },
+    {
+     "price_components": [
+      {
+       "price": "0.4050",
+       "type": "ENERGY",
+       "step_size": 1000,
+       "vat": "21.0000"
+      }
+     ],
+     "restrictions": {
+      "start_time": "00:00:00",
+      "end_time": "23:59:00",
+      "max_duration": 86400,
+      "day_of_week": [
+       "SUNDAY"
+      ]
+     }
+    },
+    {
+     "price_components": [
+      {
+       "price": "0.4050",
+       "type": "ENERGY",
+       "step_size": 1000,
+       "vat": "21.0000"
+      }
+     ],
+     "restrictions": {
+      "start_time": "00:00:00",
+      "end_time": "23:59:00",
+      "min_duration": 86400,
+      "max_duration": 172800,
+      "day_of_week": [
+       "SUNDAY"
+      ]
+     }
+    }
+   ],
+   "end_date_time": null,
+   "tax_included": null,
+   "last_updated": "2026-11-25 08:52:23"
+  },
+  {
+   "country_code": "LT",
+   "party_id": "441",
+   "id": "57",
+   "name": null,
+   "currency": "EUR",
+   "tariff_alt_url": null,
+   "tariff_alt_text": null,
+   "min_price": null,
+   "max_price": null,
+   "elements": [
+    {
+     "price_components": [
+      {
+       "price": "0.0000",
+       "type": "TIME",
+       "step_size": 1,
+       "vat": "21.0000"
+      }
+     ]
+    }
+   ],
+   "end_date_time": null,
+   "tax_included": null,
+   "last_updated": "2026-01-09 13:45:40"
+  },
+  {
+   "country_code": "LT",
+   "party_id": "STR",
+   "id": "2247",
+   "name": null,
+   "currency": "EUR",
+   "tariff_alt_url": null,
+   "tariff_alt_text": null,
+   "min_price": null,
+   "max_price": null,
+   "elements": [
+    {
+     "price_components": [
+      {
+       "price": "0.4700",
+       "type": "ENERGY",
+       "step_size": 1,
+       "vat": null
+      }
+     ]
+    }
+   ],
+   "end_date_time": null,
+   "tax_included": "YES",
+   "last_updated": "2026-12-16 15:22:20"
+  },
+  {
+   "country_code": "LT",
+   "party_id": "LLT",
+   "id": "2d84e62b66fefb4b5dccf7b8a739adaf",
+   "name": null,
+   "currency": "EUR",
+   "tariff_alt_url": null,
+   "tariff_alt_text": null,
+   "min_price": null,
+   "max_price": null,
+   "elements": [
+    {
+     "price_components": [
+      {
+       "price": "0.3000",
+       "type": "ENERGY",
+       "step_size": 1,
+       "vat": null
+      }
+     ]
+    }
+   ],
+   "end_date_time": null,
+   "tax_included": null,
+   "last_updated": "2026-11-18 13:09:36"
+  },
+  {
+   "country_code": "LT",
+   "party_id": "ELD",
+   "id": "455289447bbec601a9e29099d2209698",
+   "name": null,
+   "currency": "EUR",
+   "tariff_alt_url": null,
+   "tariff_alt_text": null,
+   "min_price": null,
+   "max_price": null,
+   "elements": [
+    {
+     "price_components": [
+      {
+       "price": "0.2900",
+       "type": "ENERGY",
+       "step_size": 1,
+       "vat": null
+      }
+     ]
+    }
+   ],
+   "end_date_time": null,
+   "tax_included": null,
+   "last_updated": "2026-12-08 09:10:13"
+  },
+  {
+   "country_code": "LT",
+   "party_id": "IBG",
+   "id": "23eb6254-c31a-11f1-b9e3-0a58a9feac2a",
+   "name": null,
+   "currency": "EUR",
+   "tariff_alt_url": null,
+   "tariff_alt_text": null,
+   "min_price": null,
+   "max_price": null,
+   "elements": [
+    {
+     "price_components": [
+      {
+       "price": "0.2100",
+       "type": "ENERGY",
+       "step_size": 1,
+       "vat": "21.0000"
+      }
+     ]
+    }
+   ],
+   "end_date_time": null,
+   "tax_included": null,
+   "last_updated": "2026-10-08 13:26:53"
+  },
+  {
+   "country_code": "LT",
+   "party_id": "441",
+   "id": "b5da1d4c-0631-11f0-a797-0629a83f2137",
+   "name": null,
+   "currency": "PLN",
+   "tariff_alt_url": null,
+   "tariff_alt_text": null,
+   "min_price": null,
+   "max_price": null,
+   "elements": [
+    {
+     "price_components": [
+      {
+       "price": "1.2200",
+       "type": "ENERGY",
+       "step_size": 1,
+       "vat": null
+      }
+     ]
+    }
+   ],
+   "end_date_time": null,
+   "tax_included": null,
+   "last_updated": "2025-03-21 08:51:42"
+  },
+  {
+   "country_code": "LT",
+   "party_id": "441",
+   "id": "SYNTH-FREE",
+   "name": null,
+   "currency": "EUR",
+   "tariff_alt_url": null,
+   "tariff_alt_text": null,
+   "min_price": null,
+   "max_price": null,
+   "elements": [
+    {
+     "price_components": [
+      {
+       "price": "0.0000",
+       "type": "ENERGY",
+       "step_size": 1,
+       "vat": null
+      }
+     ]
+    }
+   ],
+   "end_date_time": null,
+   "tax_included": null,
+   "last_updated": "2026-01-01 00:00:00"
+  }
+ ]
+}

@@ -26,7 +26,9 @@ import hmac
 import ipaddress
 import logging
 import math
+import json
 import os
+import re
 import sqlite3
 import threading
 import time
@@ -68,6 +70,14 @@ DEFAULT_CORS = [
     "http://localhost:8000",
     "http://127.0.0.1:8000",
 ]
+EV_POWER_PATTERN = "^(all|AC|DC|HPC)$"
+EV_CONN_PATTERN = "^(all|CCS2|TYPE2|CHADEMO)$"
+EV_KEY_RE = re.compile(r"^[A-Za-z0-9]{1,8}:[0-9]{1,9}$")
+EV_BATCH_MAX = 50
+EV_PRICE_MIN, EV_PRICE_MAX = 0.05, 2.5
+EV_PC_SETS = {"all": None, "AC": ("AC",), "DC": ("DC", "HPC"), "HPC": ("HPC",)}
+EV_PC_MASK = {"all": 7, "AC": 1, "DC": 6, "HPC": 4}
+EV_CONN_MASK = {"all": 15, "CCS2": 1, "TYPE2": 2, "CHADEMO": 4}
 ATTRIBUTION = {
     "stations": "© OpenStreetMap contributors (ODbL)",
     "prices": "Lietuvos energetikos agentūra – degalukainos.ena.lt",
@@ -295,7 +305,7 @@ def _needs_early_sync(interval_h: float) -> bool:
         if conn.execute("SELECT COUNT(*) FROM stations").fetchone()[0] == 0:
             return True
         last = conn.execute(
-            "SELECT MAX(finished_at) FROM sync_log WHERE job != 'osm' "
+            "SELECT MAX(finished_at) FROM sync_log WHERE job NOT IN ('osm', 'ev') "
             "AND status IN ('ok', 'partial')").fetchone()[0]
         dt = freshness.parse_iso(last)
         return dt is None or freshness.utcnow() - dt > timedelta(hours=interval_h)
@@ -328,6 +338,87 @@ def _start_scheduler(runner: SyncRunner):
 # --------------------------------------------------------------------------
 # Aplikacija
 # --------------------------------------------------------------------------
+# --------------------------------------------------------------------------
+# EV stotelės (7 etapas): pagalbinės funkcijos
+# --------------------------------------------------------------------------
+def _ev_groups(row: sqlite3.Row) -> list[dict]:
+    """connectors_json -> grupių sąrašas (sugadintas JSON -> tuščias)."""
+    try:
+        cn = json.loads(row["connectors_json"])
+    except (TypeError, ValueError):
+        return []
+    return [c for c in cn if isinstance(c, dict)][:8] if isinstance(cn, list) else []
+
+
+def _ev_match(groups: list[dict], power: str, connector: str) -> list[dict]:
+    pcs = EV_PC_SETS[power]
+    return [g for g in groups
+            if (pcs is None or g.get("pc") in pcs)
+            and (connector == "all" or g.get("t") == connector)]
+
+
+def _ev_occupancy(a: int, t: int, d: int, u: int) -> str:
+    if t == 0 or u == t:
+        return "unknown"
+    if a > 0:
+        return "available"
+    if d == t:
+        return "down"
+    return "busy"
+
+
+def _ev_payload(row: sqlite3.Row, groups: list[dict], matched: list[dict],
+                distance: Optional[float] = None) -> dict[str, Any]:
+    priced = [g for g in matched if isinstance(g.get("p"), (int, float)) and g["p"] >= 0]
+    cheapest = min(priced, key=lambda g: g["p"]) if priced else None
+    min_price = round(float(cheapest["p"]), 3) if cheapest else None
+    fee_g = cheapest if cheapest and cheapest.get("fee") else None
+    a, t = row["available_count"], row["total_count"]
+    d, u = row["down_count"], row["unknown_count"]
+    out: dict[str, Any] = {
+        "id": row["ev_key"], "name": row["name"], "operator": row["operator"],
+        "address": row["address"], "city": row["city"],
+        "lat": row["lat"], "lon": row["lon"],
+        "max_kw": int(round(row["max_kw"])) if row["max_kw"] else None,
+        "power_class": row["power_class"],
+        "min_price": min_price, "is_free": min_price == 0,
+        "has_extra_fee": fee_g is not None,
+        "fee_note": fee_g.get("fn") if fee_g else None,
+        "available": a, "total": t, "down": d, "unknown": u,
+        "occupancy": _ev_occupancy(a, t, d, u),
+        "connectors": [{
+            "type": g.get("t"), "power_class": g.get("pc"), "max_kw": g.get("kw"),
+            "price_kwh": g.get("p"), "has_extra_fee": bool(g.get("fee")),
+            "fee_note": g.get("fn") if g.get("fee") else None,
+            "time_of_day": bool(g.get("tod")),
+            "available": g.get("a", 0), "total": g.get("n", 0),
+        } for g in groups],
+        "updated_at": row["updated_at_source"], "checked_at": row["checked_at"],
+    }
+    if distance is not None:
+        out["distance_km"] = round(distance, 2)
+    return out
+
+
+def _ev_group_kw(g: dict) -> float:
+    kw = g.get("kw")
+    return float(kw) if isinstance(kw, (int, float)) else -1.0
+
+
+def _ev_status(conn: sqlite3.Connection, now: datetime) -> dict[str, Any]:
+    n = conn.execute("SELECT COUNT(*) FROM ev_stations").fetchone()[0]
+    last = conn.execute(
+        "SELECT MAX(finished_at) FROM sync_log WHERE job = 'ev' "
+        "AND status IN ('ok', 'partial')").fetchone()[0]
+    latest = conn.execute(
+        "SELECT status FROM sync_log WHERE job = 'ev' ORDER BY id DESC LIMIT 1").fetchone()
+    dt = freshness.parse_iso(last)
+    age = max(0, int((now - dt).total_seconds() // 60)) if dt else None
+    return {"stations": n, "last_sync": last,
+            "ok": bool(latest and latest["status"] in ("ok", "partial")),
+            "age_minutes": age}
+
+
 def create_app() -> FastAPI:
     runner = SyncRunner()
 
@@ -719,6 +810,151 @@ def create_app() -> FastAPI:
             "generated_at": freshness.to_iso(now),
         }
 
+    # ---------------- EV stotelės ----------------
+    @app.get("/api/ev/nearby")
+    def ev_nearby(
+        lat: float = Query(..., ge=-90, le=90),
+        lon: float = Query(..., ge=-180, le=180),
+        radius_km: float = Query(5.0, ge=0.5, le=50),
+        power: str = Query("all", pattern=EV_POWER_PATTERN),
+        connector: str = Query("all", pattern=EV_CONN_PATTERN),
+        available_only: bool = Query(False),
+        sort: str = Query("price", pattern="^(price|distance|power)$"),
+        limit: int = Query(100, ge=1, le=200),
+        conn: sqlite3.Connection = Depends(get_db),
+    ):
+        now = _now()
+        min_lat, max_lat, min_lon, max_lon = db.bounding_box(lat, lon, radius_km)
+        rows = conn.execute(
+            "SELECT * FROM ev_stations WHERE lat BETWEEN ? AND ? AND lon BETWEEN ? AND ? "
+            "AND (pc_mask & ?) != 0 AND (conn_mask & ?) != 0",
+            (min_lat, max_lat, min_lon, max_lon,
+             EV_PC_MASK[power], EV_CONN_MASK[connector])).fetchall()
+        items = []
+        for r in rows:
+            dist = db.haversine_km(lat, lon, r["lat"], r["lon"])
+            if dist > radius_km:
+                continue
+            groups = _ev_groups(r)
+            matched = _ev_match(groups, power, connector)
+            if not matched:
+                continue
+            if available_only and r["available_count"] <= 0:
+                continue
+            items.append((r, groups, matched, dist))
+        total = len(items)
+
+        def price_of(it):
+            ps = [g["p"] for g in it[2] if isinstance(g.get("p"), (int, float))]
+            return min(ps) if ps else None
+
+        priced_n = sum(1 for it in items if price_of(it) is not None)
+        if sort == "price":
+            items.sort(key=lambda it: (price_of(it) is None,
+                                       price_of(it) if price_of(it) is not None else 0.0,
+                                       it[3], it[0]["ev_key"]))
+        elif sort == "power":
+            items.sort(key=lambda it: (-max((_ev_group_kw(g) for g in it[2]), default=-1.0),
+                                       it[3], it[0]["ev_key"]))
+        else:
+            items.sort(key=lambda it: (it[3], it[0]["ev_key"]))
+        return {
+            "lat": lat, "lon": lon, "radius_km": radius_km, "power": power,
+            "connector": connector, "sort": sort,
+            "count": min(total, limit), "total": total, "priced": priced_n,
+            "generated_at": freshness.to_iso(now),
+            "stations": [_ev_payload(r, g, m, d) for r, g, m, d in items[:limit]],
+        }
+
+    @app.get("/api/ev/cheapest-lt")
+    def ev_cheapest(
+        power: str = Query("all", pattern=EV_POWER_PATTERN),
+        connector: str = Query("all", pattern=EV_CONN_PATTERN),
+        city: Optional[str] = Query(None, max_length=60),
+        limit: int = Query(10, ge=1, le=50),
+        conn: sqlite3.Connection = Depends(get_db),
+    ):
+        now = _now()
+        where = ["(pc_mask & ?) != 0", "(conn_mask & ?) != 0",
+                 "min_price_kwh IS NOT NULL"]
+        params: list[Any] = [EV_PC_MASK[power], EV_CONN_MASK[connector]]
+        city_f = fold(city) if city else None
+        if city_f:
+            where.append("kuro_fold(city) = ?")
+            params.append(city_f)
+        rows = conn.execute(
+            f"SELECT * FROM ev_stations WHERE {' AND '.join(where)}", params).fetchall()
+        items = []
+        for r in rows:
+            groups = _ev_groups(r)
+            matched = _ev_match(groups, power, connector)
+            ps = [g["p"] for g in matched
+                  if isinstance(g.get("p"), (int, float)) and EV_PRICE_MIN <= g["p"] <= EV_PRICE_MAX]
+            t_all = r["total_count"]
+            if t_all > 0 and r["down_count"] == t_all:
+                continue   # visos EVSE neveikia – į TOP neįtraukiama (kaip statiniame režime)
+            if ps:
+                items.append((min(ps), r, groups, matched))
+        items.sort(key=lambda it: (it[0], it[1]["ev_key"]))
+        stations = [_ev_payload(r, g, m) for _, r, g, m in items[:limit]]
+        return {"power": power, "connector": connector,
+                "city": city if city_f else None, "count": len(stations),
+                "generated_at": freshness.to_iso(now), "stations": stations}
+
+    @app.get("/api/ev/station/{ev_id}")
+    def ev_station(ev_id: str = Path(..., max_length=40),
+                   conn: sqlite3.Connection = Depends(get_db)):
+        if not EV_KEY_RE.match(ev_id):
+            raise HTTPException(400, "Netinkamas EV stotelės id (pvz. IBG:258).")
+        row = conn.execute("SELECT * FROM ev_stations WHERE ev_key = ?", (ev_id,)).fetchone()
+        if row is None:
+            raise HTTPException(404, "EV stotelė nerasta.")
+        groups = _ev_groups(row)
+        return _ev_payload(row, groups, groups)
+
+    @app.get("/api/ev/stations/batch")
+    def ev_batch(ids: str = Query(..., min_length=1, max_length=1500),
+                 conn: sqlite3.Connection = Depends(get_db)):
+        parts = list(dict.fromkeys(x.strip() for x in ids.split(",") if x.strip()))
+        if not parts:
+            raise HTTPException(400, "Nenurodytas nė vienas EV stotelės id.")
+        if not all(EV_KEY_RE.match(x) for x in parts):
+            raise HTTPException(400, "Parametras ids turi būti kableliais atskirti EV id, "
+                                     "pvz. ids=IBG:258,ELD:12.")
+        if len(parts) > EV_BATCH_MAX:
+            raise HTTPException(400, f"Per daug stotelių: daugiausia {EV_BATCH_MAX} vienu kartu.")
+        marks = ",".join("?" * len(parts))
+        by_key = {r["ev_key"]: r for r in conn.execute(
+            f"SELECT * FROM ev_stations WHERE ev_key IN ({marks})", parts)}
+        rows = [by_key[k] for k in parts if k in by_key]
+        stations = []
+        for r in rows:
+            groups = _ev_groups(r)
+            stations.append(_ev_payload(r, groups, groups))
+        return {"count": len(rows), "missing": [k for k in parts if k not in by_key],
+                "stations": stations}
+
+    @app.get("/api/ev/stats/daily")
+    def ev_stats_daily(power: str = Query("ALL", pattern="^(ALL|AC|DC|HPC)$"),
+                       days: int = Query(30, ge=0, le=3650),
+                       conn: sqlite3.Connection = Depends(get_db)):
+        now = _now()
+        sql = ("SELECT date, min_price, max_price, avg_price, median_price, min_operator, "
+               "min_city, max_operator, max_city, station_count, updated_at "
+               "FROM ev_daily_stats WHERE power_class = ?")
+        params: list[Any] = [power]
+        if days > 0:
+            sql += " AND date >= ?"
+            params.append(db.local_date_str(now - timedelta(days=days - 1)))
+        rows = conn.execute(sql + " ORDER BY date ASC", params).fetchall()
+        points = [{"date": r["date"], "min": r["min_price"], "max": r["max_price"],
+                   "avg": r["avg_price"], "median": r["median_price"],
+                   "count": r["station_count"], "min_operator": r["min_operator"],
+                   "min_city": r["min_city"], "max_operator": r["max_operator"],
+                   "max_city": r["max_city"], "updated_at": r["updated_at"]} for r in rows]
+        return {"power": power, "days": days, "points": points,
+                "generated_at": freshness.to_iso(now)}
+
     @app.get("/api/status")
     def status(request: Request, conn: sqlite3.Connection = Depends(get_db)):
         stations_n = conn.execute("SELECT COUNT(*) FROM stations").fetchone()[0]
@@ -730,10 +966,10 @@ def create_app() -> FastAPI:
         jobs = {}
         for r in conn.execute(
             "SELECT job, MAX(finished_at) AS t FROM sync_log "
-            "WHERE status IN ('ok', 'partial') GROUP BY job"):
+            "WHERE status IN ('ok', 'partial') AND job != 'ev' GROUP BY job"):
             jobs[r["job"]] = r["t"]
         last_any = conn.execute(
-            "SELECT job, status, finished_at FROM sync_log "
+            "SELECT job, status, finished_at FROM sync_log WHERE job != 'ev' "
             "ORDER BY id DESC LIMIT 1").fetchone()
         price_times = [t for j, t in jobs.items() if j != "osm" and t]
         last_price_sync = max(price_times) if price_times else None
@@ -765,6 +1001,7 @@ def create_app() -> FastAPI:
             "scheduler": {"enabled": sched is not None, "next_run": next_run,
                           "running": runner.running},
             "server_time": freshness.to_iso(_now()),
+            "ev": _ev_status(conn, _now()),
         }
 
     @app.post("/api/refresh", status_code=202)
@@ -787,7 +1024,7 @@ def create_app() -> FastAPI:
             raise HTTPException(403, "Rankinis atnaujinimas leidžiamas tik iš serverio "
                                      "kompiuterio (arba nustatykite KURO_ADMIN_TOKEN).")
         last_ok = freshness.parse_iso(conn.execute(
-            "SELECT MAX(finished_at) FROM sync_log WHERE job != 'osm' "
+            "SELECT MAX(finished_at) FROM sync_log WHERE job NOT IN ('osm', 'ev') "
             "AND status IN ('ok', 'partial')").fetchone()[0])
         runner: SyncRunner = request.app.state.runner
         with refresh_lock:

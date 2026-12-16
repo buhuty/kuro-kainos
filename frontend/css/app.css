@@ -702,3 +702,82 @@ h1, h2, h3, p { margin: 0; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+
+/* ======================================================= EV režimas (7 etapas) */
+body:not(.ev-mode) .ev-only { display: none !important; }
+body.ev-mode .fuel-only { display: none !important; }
+
+.ev-filters { display: grid; gap: 10px; }
+.ev-filters .seg-btn, .filter-row .seg-sm .seg-btn { padding-left: 2px; padding-right: 2px; }
+.toggle-btn {
+  display: flex; align-items: center; gap: 12px; width: 100%; min-height: 48px; padding: 6px 12px;
+  border: 1px solid var(--border); border-radius: 12px; background: var(--surface); color: var(--text);
+  font-weight: 700; font-size: .95rem; text-align: left;
+}
+.toggle-box {
+  flex: none; width: 24px; height: 24px; border-radius: 6px; border: 2px solid var(--muted); background: var(--bg);
+  display: inline-flex; align-items: center; justify-content: center; color: var(--primary-text);
+}
+.toggle-btn[aria-checked="true"] { border-color: var(--primary); background: var(--primary-soft); }
+.toggle-btn[aria-checked="true"] .toggle-box { background: var(--primary); border-color: var(--primary); }
+.toggle-btn[aria-checked="true"] .toggle-box::after { content: "✓"; font-size: 16px; font-weight: 800; line-height: 1; }
+
+.ev-card .card-title { font-size: 1rem; }
+.fuel-tag.ev-tag { min-width: 0; padding: 0 8px; background: var(--primary); color: var(--primary-text); white-space: nowrap; }
+.ev-price { font-size: 1.55rem; font-weight: 800; line-height: 1.1; font-variant-numeric: tabular-nums; letter-spacing: -.01em; }
+.ev-price.none { font-size: 1.05rem; letter-spacing: 0; }
+.ev-price.free { color: var(--down); }
+.ev-chip {
+  display: inline-flex; align-items: center; min-height: 24px; padding: 2px 8px; border-radius: 999px;
+  font-size: .76rem; font-weight: 800; white-space: nowrap;
+}
+.ev-chip.tod { background: var(--aging-bg); color: var(--aging-fg); }
+.ev-chip.fee { background: var(--surface-2); color: var(--text); border: 1px solid var(--border); }
+.conn-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.conn-chip {
+  display: inline-flex; align-items: center; padding: 2px 9px; min-height: 26px; border-radius: 8px;
+  background: var(--surface-2); border: 1px solid var(--border);
+  font-size: .82rem; font-weight: 700; white-space: nowrap;
+}
+.conn-chip.pc-hpc { border-color: var(--primary); }
+.conn-chip.more { color: var(--muted); }
+.occ-badge { white-space: nowrap; }
+
+/* EV apatinis lapas */
+.ev-conn-list { display: grid; gap: 8px; }
+.ev-conn-row {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 10px; align-items: baseline;
+  background: var(--surface-2); border-radius: 12px; padding: 10px 12px;
+}
+.ev-conn-name { font-weight: 800; overflow-wrap: anywhere; }
+.ev-conn-price { font-weight: 800; font-variant-numeric: tabular-nums; text-align: right; }
+.ev-conn-price.free { color: var(--down); }
+.ev-conn-price.none { color: var(--muted); font-weight: 600; }
+.ev-conn-sub { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font-size: .85rem; color: var(--muted); }
+.ev-fee-note { background: var(--aging-bg); color: var(--aging-fg); border-radius: 10px; padding: 8px 12px; font-size: .9rem; font-weight: 600; overflow-wrap: anywhere; }
+.ev-fee-list { display: grid; gap: 6px; }
+.ev-big-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: 2px 0 10px; }
+.ev-sheet-meta { font-size: .85rem; color: var(--muted); margin-top: 10px; }
+.ev-sheet-meta a, .source-note a { color: var(--primary); }
+
+/* EV žemėlapio žymekliai */
+.pm.ev-pm { gap: 3px; }
+.pm-bolt { font-size: 11px; line-height: 1; }
+.pm-dot.ev-dot.fresh { background: #17703a; }
+.pm-dot.ev-dot.aging { background: #f0b400; }
+.pm-dot.ev-dot.stale { background: #5c636e; }
+.pm-cluster {
+  position: absolute; left: 0; top: 0; transform: translate(-50%, -50%);
+  min-width: 44px; padding: 4px 8px; border-radius: 22px;
+  background: var(--primary); color: var(--primary-text); border: 3px solid #fff;
+  box-shadow: 0 1px 6px rgba(0, 0, 0, .45);
+  display: flex; flex-direction: column; align-items: center; line-height: 1.1; cursor: pointer;
+  font-family: system-ui, -apple-system, Roboto, sans-serif; white-space: nowrap;
+}
+.pm-cluster-n { font-weight: 800; font-size: 15px; }
+.pm-cluster-p { font-weight: 700; font-size: 10.5px; opacity: .95; }
+#map-ev-power-seg { max-width: 360px; }
+/* EV filtrų eilutės – etiketė virš segmento (4 mygtukai telpa į 360 px) */
+.ev-filters .filter-row, #panel-cheapest .filter-row.ev-only { flex-direction: column; align-items: stretch; gap: 4px; }
+.ev-filters .filter-label, #panel-cheapest .filter-row.ev-only .filter-label { width: auto; }
+@media (max-width: 370px) { .ev-filters .seg-btn { font-size: .8rem; } .ev-price { font-size: 1.35rem; } }

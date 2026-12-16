@@ -5,7 +5,7 @@ kurie niekada netrina duomenų. Čia leidžiama valyti TIK seną smulkią
 `price_history` (> keep_days), visada paliekant bent 1 naujausią bazinį įrašą
 prieš langą kiekvienai (station_id, fuel) porai.
 
-`stations`, `current_prices` ir `daily_stats` NIEKADA netrinami.
+`stations`, `current_prices` ir `daily_stats` NIEKADA netrinami (EV: tik `delete_stale_ev_stations`).
 """
 from __future__ import annotations
 
@@ -51,6 +51,21 @@ def prune_old_history(
               )""",
         (cutoff, cutoff),
     )
+    if commit:
+        conn.commit()
+    return int(cur.rowcount or 0)
+
+
+def delete_stale_ev_stations(conn: sqlite3.Connection, before_iso: str,
+                             commit: bool = True) -> int:
+    """Ištrina EV stoteles, nematytas paskutiniame PILNAME sėkmingame sync (`checked_at < before_iso`).
+
+    Kviečiama tik iš `ev_vialietuva` po sėkmingo pilno sync (>= 70 % ankstesnio kiekio ir
+    >= 500 stotelių). `ev_daily_stats` ir degalų lentelės neliečiamos.
+    """
+    if not isinstance(before_iso, str) or not before_iso:
+        raise ValueError("before_iso privalomas")
+    cur = conn.execute("DELETE FROM ev_stations WHERE checked_at < ?", (before_iso,))
     if commit:
         conn.commit()
     return int(cur.rowcount or 0)

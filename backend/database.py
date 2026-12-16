@@ -107,6 +107,54 @@ CREATE TABLE IF NOT EXISTS daily_stats (
     PRIMARY KEY (date, fuel)
 ) WITHOUT ROWID;
 CREATE INDEX IF NOT EXISTS idx_daily_stats_fuel_date ON daily_stats (fuel, date);
+
+-- 7 etapas: elektromobilių įkrovimo stotelės (AB „Via Lietuva“ OCPI, CC BY 4.0)
+CREATE TABLE IF NOT EXISTS ev_stations (
+    id              INTEGER PRIMARY KEY AUTOINCREMENT,
+    ev_key          TEXT NOT NULL UNIQUE,
+    name            TEXT NOT NULL,
+    operator        TEXT NOT NULL,
+    address         TEXT,
+    city            TEXT,
+    lat             REAL NOT NULL CHECK (lat BETWEEN 53.8 AND 56.5),
+    lon             REAL NOT NULL CHECK (lon BETWEEN 20.9 AND 26.9),
+    max_kw          REAL CHECK (max_kw IS NULL OR (max_kw >= 0 AND max_kw <= 1000)),
+    power_class     TEXT NOT NULL CHECK (power_class IN ('AC','DC','HPC')),
+    pc_mask         INTEGER NOT NULL DEFAULT 0 CHECK (pc_mask BETWEEN 0 AND 7),
+    conn_mask       INTEGER NOT NULL DEFAULT 0 CHECK (conn_mask BETWEEN 0 AND 15),
+    connectors_json TEXT NOT NULL,
+    min_price_kwh   REAL CHECK (min_price_kwh IS NULL OR (min_price_kwh >= 0 AND min_price_kwh <= 2.5)),
+    min_ac_price    REAL CHECK (min_ac_price  IS NULL OR (min_ac_price  >= 0 AND min_ac_price  <= 2.5)),
+    min_dc_price    REAL CHECK (min_dc_price  IS NULL OR (min_dc_price  >= 0 AND min_dc_price  <= 2.5)),
+    min_hpc_price   REAL CHECK (min_hpc_price IS NULL OR (min_hpc_price >= 0 AND min_hpc_price <= 2.5)),
+    has_extra_fee   INTEGER NOT NULL DEFAULT 0 CHECK (has_extra_fee IN (0,1)),
+    fee_note        TEXT,
+    available_count INTEGER NOT NULL DEFAULT 0 CHECK (available_count >= 0),
+    total_count     INTEGER NOT NULL DEFAULT 0 CHECK (total_count >= 0),
+    down_count      INTEGER NOT NULL DEFAULT 0,
+    unknown_count   INTEGER NOT NULL DEFAULT 0,
+    updated_at_source TEXT,
+    checked_at      TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_ev_stations_latlon ON ev_stations (lat, lon);
+CREATE INDEX IF NOT EXISTS idx_ev_stations_city   ON ev_stations (city);
+CREATE INDEX IF NOT EXISTS idx_ev_stations_pclass ON ev_stations (power_class);
+CREATE INDEX IF NOT EXISTS idx_ev_stations_price  ON ev_stations (min_price_kwh);
+CREATE INDEX IF NOT EXISTS idx_ev_stations_checked ON ev_stations (checked_at);
+
+CREATE TABLE IF NOT EXISTS ev_daily_stats (
+    date          TEXT NOT NULL,
+    power_class   TEXT NOT NULL CHECK (power_class IN ('ALL','AC','DC','HPC')),
+    min_price     REAL NOT NULL CHECK (min_price  >= 0.05 AND min_price  <= 2.5),
+    max_price     REAL NOT NULL CHECK (max_price  >= 0.05 AND max_price  <= 2.5),
+    avg_price     REAL NOT NULL CHECK (avg_price  >= 0.05 AND avg_price  <= 2.5),
+    median_price  REAL CHECK (median_price IS NULL OR (median_price >= 0.05 AND median_price <= 2.5)),
+    min_operator  TEXT, min_city TEXT, max_operator TEXT, max_city TEXT,
+    station_count INTEGER NOT NULL DEFAULT 0 CHECK (station_count >= 0),
+    updated_at    TEXT NOT NULL,
+    PRIMARY KEY (date, power_class)
+) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS idx_ev_daily_stats_class_date ON ev_daily_stats (power_class, date);
 """
 
 
@@ -596,3 +644,40 @@ __all__.extend([
     "safe_log_sync", "local_date_str", "compute_daily_snapshot",
     "record_daily_stats",
 ])
+
+
+# --------------------------------------------------------------------------
+# EV kasdienė statistika (ev_daily_stats) – bendras upsert (sync ir seed)
+# --------------------------------------------------------------------------
+EV_PRICE_MIN, EV_PRICE_MAX = 0.05, 2.5
+EV_CLASSES = ("ALL", "AC", "DC", "HPC")
+
+_EV_STATS_UPSERT_SQL = """INSERT INTO ev_daily_stats (
+        date, power_class, min_price, max_price, avg_price, median_price,
+        min_operator, min_city, max_operator, max_city, station_count, updated_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT(date, power_class) DO UPDATE SET
+        min_operator = CASE WHEN excluded.min_price < ev_daily_stats.min_price
+                            THEN excluded.min_operator ELSE ev_daily_stats.min_operator END,
+        min_city     = CASE WHEN excluded.min_price < ev_daily_stats.min_price
+                            THEN excluded.min_city ELSE ev_daily_stats.min_city END,
+        min_price    = MIN(ev_daily_stats.min_price, excluded.min_price),
+        max_operator = CASE WHEN excluded.max_price > ev_daily_stats.max_price
+                            THEN excluded.max_operator ELSE ev_daily_stats.max_operator END,
+        max_city     = CASE WHEN excluded.max_price > ev_daily_stats.max_price
+                            THEN excluded.max_city ELSE ev_daily_stats.max_city END,
+        max_price    = MAX(ev_daily_stats.max_price, excluded.max_price),
+        avg_price    = excluded.avg_price,
+        median_price = excluded.median_price,
+        station_count = excluded.station_count,
+        updated_at   = excluded.updated_at"""
+
+
+def upsert_ev_daily_stat(conn: sqlite3.Connection, date: str, power_class: str, item: dict) -> None:
+    """Dienos eilutė: min/max sujungiami (su ekstremumo operatoriumi/miestu), kita – naujausio snapshot.
+    Be commit – kviečiantysis commit'ina."""
+    conn.execute(_EV_STATS_UPSERT_SQL, (
+        date, power_class, item["min_price"], item["max_price"], item["avg_price"],
+        item.get("median_price"), item.get("min_operator"), item.get("min_city"),
+        item.get("max_operator"), item.get("max_city"),
+        int(item.get("station_count") or 0), item["updated_at"]))

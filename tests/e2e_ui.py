@@ -384,8 +384,8 @@ async def scenario_98_and_stats(t: Tab, base: str, vp: str, mode: str, past_days
     await t.goto(f"{base}/?{VILNIUS}&tab=nearby&theme=light")
     await tab_ready(t, "nearby")
     segs = await t.js(JS_FUEL_SEGS)
-    check(f"{L} numatytai visose kuro juostose tik 95/D/LPG (be 98)",
-          all(segs[k] == ["95", "D", "LPG"] for k in ("fuel-seg", "map-fuel-seg", "cheap-fuel-seg", "fav-fuel-seg"))
+    check(f"{L} numatytai visose kuro juostose tik 95/D/LPG/EV (be 98)",
+          all(segs[k] == ["95", "D", "LPG", "EV"] for k in ("fuel-seg", "map-fuel-seg", "cheap-fuel-seg", "fav-fuel-seg"))
           and segs["ls"] is None, f"{segs}")
     fuel_btns = await t.js("[...document.querySelectorAll('#fuel-seg .seg-btn')].map((b) => { const r = b.getBoundingClientRect(); return [Math.round(r.width), Math.round(r.height), Math.round(r.right)]; })")
     check(f"{L} kuro mygtukai ≥48×48 ir telpa ekrane", all(w >= 48 and h >= 48 and r <= int(vp.split("x")[0]) for w, h, r in fuel_btns), f"{fuel_btns}")
@@ -451,18 +451,18 @@ async def scenario_98_and_stats(t: Tab, base: str, vp: str, mode: str, past_days
     await t.js("[...document.querySelectorAll('#sheet-body .seg-btn')].find((b) => b.textContent === 'Rodomas').click(); true")
     await asyncio.sleep(0.5)
     segs = await t.js(JS_FUEL_SEGS)
-    check(f"{L} įjungus „Rodomas“ 98 atsiranda visose kuro juostose (95, 98, D, LPG)",
-          all(segs[k] == ["95", "98", "D", "LPG"] for k in ("fuel-seg", "map-fuel-seg", "cheap-fuel-seg", "fav-fuel-seg"))
+    check(f"{L} įjungus „Rodomas“ 98 atsiranda visose kuro juostose (95, 98, D, LPG, EV)",
+          all(segs[k] == ["95", "98", "D", "LPG", "EV"] for k in ("fuel-seg", "map-fuel-seg", "cheap-fuel-seg", "fav-fuel-seg"))
           and segs["ls"] == "true", f"{segs}")
     await t.js("document.getElementById('sheet-close').click(); true")
     await t.wait_for("document.getElementById('sheet').hidden", 5)
     fuel_btns = await t.js("[...document.querySelectorAll('#cheap-fuel-seg .seg-btn')].map((b) => { const r = b.getBoundingClientRect(); return [Math.round(r.width), Math.round(r.height), Math.round(r.right), b.scrollWidth > b.clientWidth + 1]; })")
-    check(f"{L} 4 kuro mygtukai ≥48×48, telpa {vp.split('x')[0]} px, tekstas nenukirptas",
-          len(fuel_btns) == 4 and all(w >= 48 and h >= 48 and r <= int(vp.split("x")[0]) and not c for w, h, r, c in fuel_btns), f"{fuel_btns}")
+    check(f"{L} 5 kuro mygtukai (su ⚡ EV) ≥48×48, telpa {vp.split('x')[0]} px, tekstas nenukirptas",
+          len(fuel_btns) == 5 and all(w >= 48 and h >= 48 and r <= int(vp.split("x")[0]) and not c for w, h, r, c in fuel_btns), f"{fuel_btns}")
     await t.goto(f"{base}/?{VILNIUS}&tab=cheapest")
     await tab_ready(t, "cheapest")
     segs = await t.js(JS_FUEL_SEGS)
-    check(f"{L} 98 išlieka po perkrovimo", segs["fuel-seg"] == ["95", "98", "D", "LPG"] and segs["ls"] == "true", f"{segs}")
+    check(f"{L} 98 išlieka po perkrovimo", segs["fuel-seg"] == ["95", "98", "D", "LPG", "EV"] and segs["ls"] == "true", f"{segs}")
     errors(t, f"{L} 98 įjungimas")
 
     # pasirinkus 98: TOP sąraše paaiškinimas, statistikos kortelė paslėpta, be klaidų
@@ -501,18 +501,18 @@ async def scenario_98_and_stats(t: Tab, base: str, vp: str, mode: str, past_days
     segs = await t.js(JS_FUEL_SEGS)
     ls_fuel = await t.js("localStorage.getItem('ks.fuel')")
     check(f"{L} išjungus 98 dingsta iš visų juostų, pasirinkimas grįžta į D",
-          all(segs[k] == ["95", "D", "LPG"] for k in ("fuel-seg", "map-fuel-seg", "cheap-fuel-seg", "fav-fuel-seg"))
+          all(segs[k] == ["95", "D", "LPG", "EV"] for k in ("fuel-seg", "map-fuel-seg", "cheap-fuel-seg", "fav-fuel-seg"))
           and segs["ls"] == "false" and segs["checked"] == "D" and ls_fuel == '"D"', f"{segs} ks.fuel={ls_fuel}")
     await t.reload()
     await tab_ready(t, "nearby")
     segs = await t.js(JS_FUEL_SEGS)
-    check(f"{L} išjungtas 98 neatsiranda po perkrovimo", segs["fuel-seg"] == ["95", "D", "LPG"], f"{segs}")
+    check(f"{L} išjungtas 98 neatsiranda po perkrovimo", segs["fuel-seg"] == ["95", "D", "LPG", "EV"], f"{segs}")
     # ?fuel=98 URL be opcijos – 98 rodomas laikinai (pasirinktas), be klaidų
     await t.goto(f"{base}/?{VILNIUS}&tab=cheapest&fuel=98")
     await asyncio.sleep(1.0)
     segs = await t.js(JS_FUEL_SEGS)
     check(f"{L} ?fuel=98 be opcijos – 98 rodomas kaip pasirinktas (nedingsta pasirinkimas)",
-          segs["fuel-seg"] == ["95", "98", "D", "LPG"] and segs["checked"] == "98", f"{segs}")
+          segs["fuel-seg"] == ["95", "98", "D", "LPG", "EV"] and segs["checked"] == "98", f"{segs}")
     await check_layout(t, f"{L} ?fuel=98")
     errors(t, f"{L} 98 išjungimas")
 

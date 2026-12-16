@@ -151,8 +151,64 @@
     return parts.join(', ');
   }
 
+
+  /* ------------------------------------------------------------------ EV */
+  const CONN_NAMES = { CCS2: 'CCS2', TYPE2: 'Type 2', CHADEMO: 'CHAdeMO', OTHER: 'Kita' };
+  const POWER_NAMES = { AC: 'AC', DC: 'DC', HPC: 'HPC 150+' };
+
+  /** EV kaina €/kWh: „0,290 €/kWh“, 0 -> „Nemokama“, null -> „Kaina nenurodyta“. */
+  function evPrice(v) {
+    if (v === 0) return 'Nemokama';
+    const n = num(v);
+    if (n === null || n < 0) return 'Kaina nenurodyta';
+    return decimal(n, 3) + ' €/kWh';
+  }
+
+  /** Trumpa kaina žymekliui: „0,29“ (2 sk., jei 3-ias nulis), 0 -> „0“, null -> „“. */
+  function evPriceShort(v) {
+    if (v === 0) return '0';
+    const n = num(v);
+    if (n === null || n < 0) return '';
+    return decimal(n, decimalsFor(n));
+  }
+
+  function evKw(kw) {
+    const n = num(kw);
+    return n === null || n <= 0 ? DASH : Math.round(n) + ' kW';
+  }
+
+  function connName(t) {
+    return CONN_NAMES[t] || CONN_NAMES.OTHER;
+  }
+
+  function powerName(pc) {
+    return POWER_NAMES[pc] || DASH;
+  }
+
+  /** Užimtumas pagal §4: {kind, icon, cls, text}. cls – kaip freshness (fresh/aging/stale/none). */
+  function evOccupancy(s) {
+    const t = s ? num(s.total) : null;
+    const a = s ? num(s.available) : null;
+    const d = s ? num(s.down) : null;
+    const u = s ? num(s.unknown) : null;
+    if (t === null || t <= 0 || (u !== null && u === t)) return { kind: 'unknown', icon: '⚪', cls: 'none', text: 'Būsena nežinoma' };
+    if (a !== null && a > 0) return { kind: 'available', icon: '🟢', cls: 'fresh', text: a + '/' + t + ' laisvos' };
+    if (d !== null && d === t) return { kind: 'down', icon: '🔴', cls: 'stale', text: 'Neveikia' };
+    return { kind: 'busy', icon: '🟠', cls: 'aging', text: 'Užimta' };
+  }
+
+  function evAddress(s) {
+    return stationAddress(s);
+  }
+
+  function evTitle(s) {
+    const name = s && typeof s.name === 'string' && s.name.trim() ? s.name.trim() : '';
+    return name || 'Įkrovimo stotelė';
+  }
+
   KS.fmt = {
     DASH, num, price, diff, freshness, distance, plural, count, fuelName, fuelShort,
     ago, shortDate, dateTime, haversineKm, priceOf, stationTitle, stationAddress,
+    evPrice, evPriceShort, evKw, connName, powerName, evOccupancy, evAddress, evTitle,
   };
 })();

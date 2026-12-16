@@ -1,5 +1,8 @@
 # Kuro Sargas – 0 € HTTPS 24/7: kas 2 val. surenka ENA kainas ir publikuoja
 # frontend/ + data/latest.json + data/history.json + data/stats.json į GitHub Pages.
+# 7 etapas: papildomai data/ev.json + data/ev_stats.json (elektromobilių įkrovimo stotelės,
+# AB „Via Lietuva“, CC BY 4.0). EV failai neprivalomi: jų nebuvimas / EV klaida NIEKADA
+# nestabdo degalų publikavimo (tik ::warning::).
 #
 # Istorija tarp paleidimų išsaugoma be jokios DB: prieš surinkimą ankstesni
 # latest/history/stats.json parsisiunčiami iš GYVO Pages puslapio (--seed-from).
@@ -92,6 +95,7 @@ jobs:
         env:
           KURO_DB_PATH: ${{ runner.temp }}/kuro.db
           KURO_PRICE_SOURCES: ena
+          KURO_EV_SYNC: "1"
           SEED_URL: ${{ steps.url.outputs.data_url }}
           ALLOW_CLEAN: ${{ inputs.allow_clean_start && '1' || '' }}
         run: |
@@ -127,6 +131,31 @@ jobs:
               print("::warning::Kainų istorija neatkurta (history.json nerastas).")
           PY
           ls -l site/data
+
+      - name: EV duomenų patikra (neblokuoja degalų)
+        run: |
+          python - <<'PY'
+          import json, os
+          p, ps = "site/data/ev.json", "site/data/ev_stats.json"
+          if not os.path.isfile(p):
+              print("::warning::ev.json nepublikuojamas (EV sync ir seed nepavyko arba EV seed klaida) – programėlėje bus „EV duomenų nėra“.")
+          else:
+              try:
+                  d = json.load(open(p, encoding="utf-8"))
+                  assert d.get("schema_version") == 1 and isinstance(d.get("stations"), list)
+                  if os.path.getsize(p) > 3 * 1024 * 1024:
+                      print("::warning::ev.json viršija 3 MB (%d B) – frontend jį atmes (validateEv riba); sumažinkite EV duomenis." % os.path.getsize(p))
+                  if d.get("ev_history_restored") is False:
+                      print("::warning::EV kainų istorija (ev_stats) neatkurta iš ankstesnio puslapio – pradėta iš naujo arba seed nepavyko.")
+                  if d.get("ev_sync_ok") is False:
+                      print("::warning::EV šaltinis laikinai nepasiekiamas – publikuojami paskutiniai geri EV duomenys (ev_sync_ok=false).")
+                  else:
+                      print("EV surinkimas sėkmingas: %d stotelių." % d.get("count", len(d["stations"])))
+              except Exception as e:  # noqa: BLE001
+                  print("::warning::ev.json netinkamas: %s" % e)
+              if not os.path.isfile(ps):
+                  print("::warning::ev_stats.json nerastas.")
+          PY
 
       - name: Svetainės surinkimas
         run: |

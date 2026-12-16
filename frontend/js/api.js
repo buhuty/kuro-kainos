@@ -153,6 +153,22 @@
     return { data, cached: false, cachedAt: null };
   }
 
+  /* EV (statiniame režime ev.json / ev_stats.json kraunami tik pirmą kartą paprašius). */
+  async function evStatic(fn) {
+    const base = KS.config.dataBase;
+    if (!base) throw noConfig();
+    const db = await eng().getEvDb(base);
+    return { data: fn(db, Date.now()), cached: false, cachedAt: null };
+  }
+
+  function evNearbyParams(p) {
+    return {
+      lat: p.lat, lon: p.lon, radius_km: p.radius_km,
+      power: p.power || 'all', connector: p.connector || 'all',
+      available_only: p.available_only ? 'true' : null, sort: p.sort || 'price', limit: p.limit,
+    };
+  }
+
   const isStatic = () => KS.config.mode.kind === 'static';
   const isApi = () => KS.config.mode.kind === 'api';
 
@@ -217,5 +233,33 @@
     },
     dataStatus: () => (isStatic() ? eng().status() : null),
     checkData: (base) => eng().check(base),
+
+    /* ---- EV (⚡ režimas): tos pačios formos atsakymai abiem režimais ---- */
+    evNearby: (p) => (isStatic()
+      ? evStatic((db, now) => eng().evNearby(db, p, now))
+      : get('/api/ev/nearby', evNearbyParams(p), {
+        cacheKey: 'ev:nearby:' + [Number(p.lat).toFixed(2), Number(p.lon).toFixed(2), p.power || 'all', p.connector || 'all', p.available_only ? 1 : 0, p.sort || 'price', p.radius_km, p.limit].join(':'),
+      })),
+    evCheapest: (p) => (isStatic()
+      ? evStatic((db, now) => eng().evCheapest(db, p, now))
+      : get('/api/ev/cheapest-lt', { power: p.power || 'all', connector: p.connector || 'all', city: p.city || null, limit: p.limit },
+        { cacheKey: 'ev:cheapest:' + [p.power, p.connector, p.city || '', p.limit].join(':') })),
+    evStation: (id) => (isStatic()
+      ? evStatic((db, now) => { const r = eng().evStation(db, id, now); if (!r) throw notFound(); return r; })
+      : get('/api/ev/station/' + encodeURIComponent(id), null)),
+    evBatch: (ids) => (isStatic()
+      ? evStatic((db, now) => eng().evBatch(db, ids, now))
+      : get('/api/ev/stations/batch', { ids: ids.slice(0, 50).join(',') }, { cacheKey: 'ev:favorites' })),
+    evDailyStats: async (power, days) => {
+      const pw = String(power || 'all').toUpperCase();
+      if (!isStatic()) return get('/api/ev/stats/daily', { power: pw, days });
+      const base = KS.config.dataBase;
+      if (!base) throw noConfig();
+      const db = await eng().getEvDb(base);
+      const statsDoc = await eng().getEvStats(base);
+      return { data: eng().evDailyStats(db, statsDoc, pw, days, Date.now()), cached: false, cachedAt: null };
+    },
+    /** Statiniame režime – EV duomenų būsena (ev_sync_ok ir kt.), API režime – null. */
+    evStatus: () => (isStatic() ? eng().evStatus() : null),
   };
 })();

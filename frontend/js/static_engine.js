@@ -70,7 +70,7 @@
   function str(v, max) {
     if (typeof v !== 'string') return null;
     const s = v.replace(/[\u0000-\u001f\u007f]/g, ' ')
-      .replace(/[\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, '') // bidi valdymo simboliai
+      .replace(/[\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g, '') // bidi valdymo simboliai
       .trim();
     return s ? s.slice(0, max || MAX_STR) : null;
   }
@@ -594,6 +594,412 @@
     return out.slice(0, 5);
   }
 
+  /* ============================================================ EV (7 etapas) */
+  /* Šaltinis: AB „Via Lietuva“ OCPI (CC BY 4.0). ev.json – kompaktiškas formatas (kontraktas §9);
+   * evNearby / evCheapest / evDailyStats grąžina tą pačią formą kaip FastAPI /api/ev/* (§8). */
+  const EV_BOUNDS = { minLat: 53.8, maxLat: 56.5, minLon: 20.9, maxLon: 26.9 };
+  const MAX_EV_BYTES = 3 * 1024 * 1024;
+  const MAX_EV_STATS_BYTES = 1024 * 1024;
+  const MAX_EV_STATIONS = 8000;
+  const EV_KEY_RX = /^[A-Za-z0-9]{1,8}:\d{1,9}$/;
+  const EV_ISO_RX = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:?\d{2})?$/;
+  const EV_PC = ['AC', 'DC', 'HPC'];
+  const EV_CONN = ['CCS2', 'TYPE2', 'CHADEMO', 'OTHER'];
+  const EV_POWERS = ['all', 'AC', 'DC', 'HPC'];
+  const EV_CONNS = ['all', 'CCS2', 'TYPE2', 'CHADEMO'];
+  const EV_STAT_CLASSES = ['ALL', 'AC', 'DC', 'HPC'];
+  const EV_PRICE_MIN = 0.05; // komercinė kaina (statistikai / TOP)
+  const EV_PRICE_MAX = 2.5;
+  const EV_BAD_RATIO = 0.2;
+
+  /** ISO (su arba be Z / poslinkio) -> ms arba null. Be zonos laikoma UTC. */
+  function evParseIso(v) {
+    if (typeof v !== 'string' || v.length > 40 || !EV_ISO_RX.test(v)) return null;
+    const t = Date.parse(/(Z|[+-]\d{2}:?\d{2})$/.test(v) ? v : v + 'Z');
+    return Number.isFinite(t) ? t : null;
+  }
+
+  function isInt(v, lo, hi) {
+    return typeof v === 'number' && Number.isInteger(v) && v >= lo && v <= hi;
+  }
+
+  function evPriceOrNull(v) {
+    if (v === null || v === undefined) return null;
+    return isNum(v) && v >= 0 && v <= EV_PRICE_MAX ? v : undefined; // undefined = netinkama
+  }
+
+  function evKwOrNull(v) {
+    if (v === null || v === undefined) return null;
+    return isNum(v) && v >= 0 && v <= 1000 ? v : undefined;
+  }
+
+  /** Vienas jungčių grupės įrašas `cn[]` -> normalizuotas arba null (netinkamas). */
+  function evCleanGroup(g) {
+    if (!g || typeof g !== 'object' || Array.isArray(g)) return null;
+    if (EV_CONN.indexOf(g.t) === -1 || EV_PC.indexOf(g.pc) === -1) return null;
+    const kw = evKwOrNull(g.kw);
+    const p = evPriceOrNull(g.p);
+    if (kw === undefined || p === undefined) return null;
+    if (!isInt(g.a, 0, 200) || !isInt(g.n, 0, 200) || g.a > g.n) return null;
+    let fn = null;
+    if (g.fn !== undefined && g.fn !== null) {
+      if (typeof g.fn !== 'string' || g.fn.length > 120) return null;
+      fn = str(g.fn, 120);
+    }
+    const out = { t: g.t, pc: g.pc, kw: kw === null ? null : Math.round(kw), p, a: g.a, n: g.n };
+    if (g.fee || fn) { out.fee = 1; out.fn = fn; }
+    if (g.tod) out.tod = 1;
+    return out;
+  }
+
+  /** Vienas ev.json stotelės įrašas `T` -> normalizuotas arba null (atmesta). */
+  function evCleanStation(s) {
+    if (!s || typeof s !== 'object' || Array.isArray(s)) return null;
+    if (typeof s.k !== 'string' || !EV_KEY_RX.test(s.k)) return null;
+    if (!isNum(s.la) || !isNum(s.lo) || s.la < EV_BOUNDS.minLat || s.la > EV_BOUNDS.maxLat ||
+      s.lo < EV_BOUNDS.minLon || s.lo > EV_BOUNDS.maxLon) return null;
+    const p = evPriceOrNull(s.p);
+    const kw = evKwOrNull(s.kw);
+    if (p === undefined || kw === undefined) return null;
+    if (EV_PC.indexOf(s.pc) === -1) return null;
+    if (!isInt(s.a, 0, 200) || !isInt(s.t, 0, 200) || !isInt(s.d, 0, 200) || !isInt(s.u, 0, 200) || s.a > s.t || s.a + s.d + s.u > s.t) return null;
+    if (!Array.isArray(s.cn) || s.cn.length < 1 || s.cn.length > 8) return null;
+    const cn = [];
+    for (let i = 0; i < s.cn.length; i++) {
+      const g = evCleanGroup(s.cn[i]);
+      if (!g) return null;
+      cn.push(g);
+    }
+    const out = {
+      k: s.k,
+      n: str(s.n, 120) || 'Įkrovimo stotelė',
+      o: str(s.o, 40) || 'Kita',
+      ad: str(s.ad, 120) || '',
+      c: str(s.c, 60) || '',
+      la: s.la,
+      lo: s.lo,
+      kw: kw === null ? null : Math.round(kw),
+      pc: s.pc,
+      p,
+      a: s.a,
+      t: s.t,
+      d: s.d,
+      u: s.u,
+      cn,
+    };
+    if (evParseIso(s.ts) !== null) out.ts = s.ts;
+    return out;
+  }
+
+  /**
+   * ev.json -> {ok, db, dropped, error}. Blogi įrašai praleidžiami; jei jų >20 % – visas failas
+   * netinkamas (kviečiantysis naudoja talpyklą).
+   */
+  function validateEv(raw) {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return { ok: false, error: 'Netinkamas EV duomenų failas.' };
+    if (raw.schema_version !== 1) return { ok: false, error: 'Nepalaikoma EV duomenų versija (schema_version).' };
+    if (!Array.isArray(raw.stations)) return { ok: false, error: 'EV faile nėra stotelių sąrašo.' };
+    if (raw.stations.length > MAX_EV_STATIONS) return { ok: false, error: 'EV faile per daug stotelių.' };
+    const stations = [];
+    const byKey = new Map();
+    let dropped = 0;
+    raw.stations.forEach((s) => {
+      const c = evCleanStation(s);
+      if (!c || byKey.has(c.k)) { dropped++; return; }
+      stations.push(c);
+      byKey.set(c.k, c);
+    });
+    if (dropped > raw.stations.length * EV_BAD_RATIO) return { ok: false, error: 'EV duomenų failas sugadintas (per daug netinkamų įrašų).', dropped };
+    if (!stations.length) return { ok: false, error: 'EV faile nėra tinkamų stotelių.', dropped };
+    const gen = evParseIso(raw.generated_at);
+    const syn = evParseIso(raw.ev_synced_at);
+    const db = {
+      generated_at: gen === null ? null : toIso(gen),
+      synced_at: syn === null ? null : toIso(syn),
+      sync_ok: raw.ev_sync_ok !== false,
+      source: str(raw.source, 120) || 'AB „Via Lietuva“ (OCPI 2.3.0)',
+      license: str(raw.license, 40) || 'CC BY 4.0',
+      stations,
+      byKey,
+    };
+    return { ok: true, db, dropped };
+  }
+
+  /** Kompaktiška forma localStorage talpyklai. */
+  function serializeEv(db) {
+    return {
+      schema_version: 1,
+      generated_at: db.generated_at,
+      ev_sync_ok: db.sync_ok,
+      ev_synced_at: db.synced_at,
+      source: db.source,
+      license: db.license,
+      count: db.stations.length,
+      stations: db.stations,
+    };
+  }
+
+  /** ev_stats.json -> {ok, stats: {classes: {ALL|AC|DC|HPC: [taškas §8]}}}. Blogi taškai praleidžiami. */
+  function validateEvStats(raw) {
+    if (!raw || typeof raw !== 'object' || raw.schema_version !== 1 || !raw.classes || typeof raw.classes !== 'object') {
+      return { ok: false, error: 'Netinkamas EV statistikos failas.' };
+    }
+    const today = localDateStr(Date.now());
+    const classes = {};
+    const inRange = (v) => isNum(v) && v >= EV_PRICE_MIN && v <= EV_PRICE_MAX;
+    EV_STAT_CLASSES.forEach((cls) => {
+      const src = Array.isArray(raw.classes[cls]) ? raw.classes[cls].slice(-MAX_STATS_DAYS) : [];
+      const byDate = new Map();
+      src.forEach((it) => {
+        if (!it || typeof it !== 'object' || typeof it.d !== 'string' || !DATE_RX.test(it.d)) return;
+        if (!isRealDate(it.d) || it.d > today) return;
+        if (!inRange(it.min) || !inRange(it.max) || !inRange(it.avg) || it.min > it.max || it.avg < it.min || it.avg > it.max) return;
+        const med = it.med === null || it.med === undefined ? null : (inRange(it.med) && it.med >= it.min && it.med <= it.max ? it.med : undefined);
+        if (med === undefined) return;
+        const u = evParseIso(it.u);
+        byDate.set(it.d, {
+          date: it.d,
+          min: round(it.min, 3),
+          max: round(it.max, 3),
+          avg: round(it.avg, 3),
+          median: med === null ? null : round(med, 3),
+          count: isInt(it.n, 0, MAX_EV_STATIONS) ? it.n : 0,
+          min_operator: str(it.min_o, 40),
+          min_city: str(it.min_c, 60),
+          max_operator: str(it.max_o, 40),
+          max_city: str(it.max_c, 60),
+          updated_at: u === null ? null : toIso(u),
+        });
+      });
+      const list = Array.from(byDate.values());
+      list.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+      classes[cls] = list;
+    });
+    return { ok: true, stats: { classes } };
+  }
+
+  /* ---- Filtrai ir atsakymų formos ---- */
+  function evPowerOf(v) {
+    return EV_POWERS.indexOf(v) !== -1 ? v : 'all';
+  }
+
+  function evConnOf(v) {
+    return EV_CONNS.indexOf(v) !== -1 ? v : 'all';
+  }
+
+  /** Grupė atitinka galios (AC / DC=DC+HPC / HPC) ir jungties filtrus (§3). */
+  function evGroupMatch(g, power, conn) {
+    if (power === 'AC' && g.pc !== 'AC') return false;
+    if (power === 'DC' && g.pc !== 'DC' && g.pc !== 'HPC') return false;
+    if (power === 'HPC' && g.pc !== 'HPC') return false;
+    if (conn !== 'all' && g.t !== conn) return false;
+    return true;
+  }
+
+  /** Pigiausia kainuota atitinkanti grupė (arba null). */
+  function evBestGroup(groups) {
+    let best = null;
+    groups.forEach((g) => { if (g.p !== null && (best === null || g.p < best.p)) best = g; });
+    return best;
+  }
+
+  /** Rodomas max kW: be filtro – stotelės, su filtru – atitinkančių grupių maksimumas (null jei nežinoma). */
+  function evMaxKw(t, groups) {
+    if (groups === t.cn) return t.kw;
+    let m = null;
+    groups.forEach((g) => { if (g.kw !== null && (m === null || g.kw > m)) m = g.kw; });
+    return m;
+  }
+
+  function evOccupancyOf(t) {
+    if (t.t === 0 || t.u === t.t) return 'unknown';
+    if (t.a > 0) return 'available';
+    if (t.d === t.t) return 'down';
+    return 'busy';
+  }
+
+  /** Kompaktinė stotelė -> API forma S (§8). groups – jau atfiltruotos grupės (min kainai). */
+  function evPayload(db, t, groups, dist) {
+    const best = evBestGroup(groups);
+    const minPrice = best ? best.p : null;
+    const s = {
+      id: t.k,
+      name: t.n,
+      operator: t.o,
+      address: t.ad || null,
+      city: t.c || null,
+      lat: t.la,
+      lon: t.lo,
+      max_kw: evMaxKw(t, groups),
+      power_class: t.pc,
+      min_price: minPrice,
+      is_free: minPrice === 0,
+      has_extra_fee: !!(best && best.fee),
+      fee_note: best && best.fee && best.fn ? best.fn : null,
+      available: t.a,
+      total: t.t,
+      down: t.d,
+      unknown: t.u,
+      occupancy: evOccupancyOf(t),
+      connectors: t.cn.map((g) => ({
+        type: g.t,
+        power_class: g.pc,
+        max_kw: g.kw,
+        price_kwh: g.p,
+        has_extra_fee: !!g.fee,
+        fee_note: g.fee && g.fn ? g.fn : null,
+        time_of_day: !!g.tod,
+        available: g.a,
+        total: g.n,
+      })),
+      updated_at: t.ts ? toIso(evParseIso(t.ts)) : null,
+      checked_at: db.synced_at || db.generated_at,
+    };
+    if (dist !== undefined && dist !== null) s.distance_km = round(dist, 2);
+    return s;
+  }
+
+  /** Atitinkančios filtrus stotelės: [{t, groups}] */
+  function evFiltered(db, power, conn) {
+    const filtering = power !== 'all' || conn !== 'all';
+    const out = [];
+    db.stations.forEach((t) => {
+      const groups = filtering ? t.cn.filter((g) => evGroupMatch(g, power, conn)) : t.cn;
+      if (groups.length) out.push({ t, groups });
+    });
+    return out;
+  }
+
+  function evMinPrice(groups) {
+    const b = evBestGroup(groups);
+    return b ? b.p : null;
+  }
+
+  /** /api/ev/nearby atitikmuo. */
+  function evNearby(db, p, nowMs) {
+    const lat = Number(p.lat);
+    const lon = Number(p.lon);
+    if (!Number.isFinite(lat) || !Number.isFinite(lon)) throw new Error('Netinkamos koordinatės.');
+    const radius = clamp(p.radius_km, 0.5, 50, 5);
+    const power = evPowerOf(p.power);
+    const connector = evConnOf(p.connector);
+    const sort = ['price', 'distance', 'power'].indexOf(p.sort) !== -1 ? p.sort : 'price';
+    const limit = Math.round(clamp(p.limit, 1, 200, 100));
+    const availOnly = p.available_only === true || p.available_only === 'true';
+    const rows = [];
+    evFiltered(db, power, connector).forEach((r) => {
+      if (availOnly && r.t.a <= 0) return;
+      const d = haversineKm(lat, lon, r.t.la, r.t.lo);
+      if (d <= radius) rows.push({ r, d, price: evMinPrice(r.groups) });
+    });
+    const byDist = (a, b) => (a.d - b.d) || (a.r.t.k < b.r.t.k ? -1 : a.r.t.k > b.r.t.k ? 1 : 0);
+    if (sort === 'price') {
+      rows.sort((a, b) => {
+        if ((a.price === null) !== (b.price === null)) return a.price === null ? 1 : -1;
+        return (a.price !== null ? a.price - b.price : 0) || byDist(a, b);
+      });
+    } else if (sort === 'power') {
+      const kw = (x) => { const m = evMaxKw(x.r.t, x.r.groups); return m === null ? -1 : m; };
+      rows.sort((a, b) => (kw(b) - kw(a)) || byDist(a, b));
+    } else {
+      rows.sort(byDist);
+    }
+    const total = rows.length;
+    const priced = rows.filter((x) => x.price !== null).length;
+    return {
+      lat, lon, radius_km: radius, power, connector, sort,
+      count: Math.min(total, limit), total, priced,
+      generated_at: toIso(nowMs),
+      stations: rows.slice(0, limit).map((x) => evPayload(db, x.r.t, x.r.groups, x.d)),
+    };
+  }
+
+  /** /api/ev/cheapest-lt atitikmuo: tik komercinės (0.05 <= kaina <= 2.5) stotelės. */
+  function evCheapest(db, p, nowMs) {
+    const power = evPowerOf(p.power);
+    const connector = evConnOf(p.connector);
+    const limit = Math.round(clamp(p.limit, 1, 50, 10));
+    const cityRaw = typeof p.city === 'string' ? p.city.slice(0, 60) : '';
+    const cityF = cityRaw ? fold(cityRaw) : '';
+    const rows = [];
+    evFiltered(db, power, connector).forEach((r) => {
+      if (cityF && fold(r.t.c) !== cityF) return;
+      if (r.t.t > 0 && r.t.d === r.t.t) return; // visos EVSE neveikia
+      const price = evMinPrice(r.groups);
+      if (price === null || price < EV_PRICE_MIN || price > EV_PRICE_MAX) return;
+      rows.push({ r, price });
+    });
+    rows.sort((a, b) => (a.price - b.price) || (a.r.t.k < b.r.t.k ? -1 : a.r.t.k > b.r.t.k ? 1 : 0));
+    const stations = rows.slice(0, limit).map((x) => evPayload(db, x.r.t, x.r.groups));
+    return { power, connector, city: cityF ? cityRaw : null, count: stations.length, generated_at: toIso(nowMs), stations };
+  }
+
+  function evStation(db, id, nowMs) {
+    if (typeof id !== 'string' || !EV_KEY_RX.test(id)) return null;
+    const t = db.byKey.get(id);
+    return t ? evPayload(db, t, t.cn) : null;
+  }
+
+  /** /api/ev/stations/batch atitikmuo: max 50 id, dublikatai pašalinami, netinkami -> missing. */
+  function evBatch(db, ids, nowMs) {
+    const seen = new Set();
+    const stations = [];
+    const missing = [];
+    (Array.isArray(ids) ? ids : []).slice(0, 50).forEach((id) => {
+      if (typeof id !== 'string' || seen.has(id)) return;
+      seen.add(id);
+      const s = evStation(db, id, nowMs);
+      if (s) stations.push(s); else missing.push(id);
+    });
+    return { count: stations.length, missing, stations };
+  }
+
+  /** Šiandienos „gyvas“ taškas iš ev.json (kai ev_stats.json dar neturi šiandienos). */
+  function evLivePoint(db, cls, nowMs) {
+    const power = cls === 'ALL' ? 'all' : cls;
+    const rows = [];
+    evFiltered(db, power, 'all').forEach((r) => {
+      const price = evMinPrice(r.groups);
+      if (price !== null && price >= EV_PRICE_MIN && price <= EV_PRICE_MAX) rows.push({ t: r.t, price });
+    });
+    if (!rows.length) return null;
+    rows.sort((a, b) => (a.price - b.price) || (a.t.k < b.t.k ? -1 : 1));
+    const n = rows.length;
+    const mid = Math.floor(n / 2);
+    const med = n % 2 === 1 ? rows[mid].price : (rows[mid - 1].price + rows[mid].price) / 2;
+    const avg = rows.reduce((acc, x) => acc + x.price, 0) / n;
+    const lo = rows[0];
+    const hi = rows[n - 1];
+    return {
+      date: localDateStr(nowMs),
+      min: round(lo.price, 3), max: round(hi.price, 3), avg: round(avg, 3), median: round(med, 3), count: n,
+      min_operator: lo.t.o, min_city: lo.t.c || null, max_operator: hi.t.o, max_city: hi.t.c || null,
+      updated_at: db.synced_at || db.generated_at || toIso(nowMs),
+    };
+  }
+
+  /**
+   * /api/ev/stats/daily atitikmuo. db – neprivalomas (šiandienos taškas iš ev.json, jei
+   * ev_stats.json jo dar neturi). power: ALL|AC|DC|HPC (arba all). days: 0 = visa istorija.
+   */
+  function evDailyStats(db, statsDoc, powerRaw, daysRaw, nowMs) {
+    const up = typeof powerRaw === 'string' ? powerRaw.toUpperCase() : 'ALL';
+    const power = EV_STAT_CLASSES.indexOf(up) !== -1 ? up : 'ALL';
+    const days = Math.round(clamp(daysRaw, 0, 3650, 30));
+    const all = statsDoc && statsDoc.classes && Array.isArray(statsDoc.classes[power]) ? statsDoc.classes[power].slice() : [];
+    const today = localDateStr(nowMs);
+    if (db && (!all.length || all[all.length - 1].date < today)) {
+      const live = evLivePoint(db, power, nowMs);
+      if (live) all.push(live);
+    }
+    let points = all;
+    if (days > 0) {
+      const cutoff = localDateStr(nowMs - (days - 1) * 86400 * 1000);
+      points = all.filter((x) => x.date >= cutoff);
+    }
+    return { power, days, points, generated_at: toIso(nowMs) };
+  }
+
   /* --------------------------------------------------------- Įkėlimas */
   const CACHE_KEY = 'static.latest';
   const state = {
@@ -846,14 +1252,155 @@
     }
   }
 
+  /* ---- EV įkėlimas (lazy: tik pasirinkus ⚡ EV) ---- */
+  const EV_CACHE_KEY = 'static.ev';
+  const EV_STATS_CACHE_KEY = 'static.evstats';
+  const evState = {
+    db: null,
+    base: '',
+    fetchedAt: 0,
+    memoryOnly: false,
+    fromCache: false,
+    lastError: null,
+    inflight: null,
+    stats: null,
+    statsInflight: null,
+  };
+
+  function evStatus() {
+    const db = evState.db;
+    return {
+      loaded: !!db,
+      generatedAt: db ? db.generated_at : null,
+      lastSync: db ? (db.synced_at || db.generated_at) : null,
+      syncOk: db ? db.sync_ok : true,
+      fetchedAt: evState.fetchedAt,
+      fromCache: evState.fromCache,
+      memoryOnly: evState.memoryOnly,
+      error: evState.lastError,
+      stations: db ? db.stations.length : 0,
+      source: db ? db.source : null,
+      license: db ? db.license : null,
+    };
+  }
+
+  function readEvCache(base) {
+    const c = KS.store ? KS.store.get(EV_CACHE_KEY, null) : null;
+    if (!c || typeof c !== 'object' || c.base !== base || typeof c.fetchedAt !== 'number') return null;
+    const v = validateEv(c.data);
+    return v.ok ? { db: v.db, fetchedAt: c.fetchedAt } : null;
+  }
+
+  function writeEvCache(base, db, fetchedAt) {
+    if (!KS.store) return false;
+    const entry = { base, fetchedAt, data: serializeEv(db) };
+    if (KS.store.set(EV_CACHE_KEY, entry)) return true;
+    // Vietos trūksta – išvalome API atsakymų talpyklą ir bandome dar kartą (degalų duomenų neliečiame).
+    const idx = KS.store.get('cacheIndex', []);
+    (Array.isArray(idx) ? idx : []).forEach((k) => KS.store.remove('c:' + k));
+    KS.store.remove('cacheIndex');
+    KS.store.remove(EV_CACHE_KEY);
+    return KS.store.set(EV_CACHE_KEY, entry);
+  }
+
+  async function refreshEv(base, timeoutMs) {
+    let raw;
+    try {
+      raw = await fetchJson(base + 'ev.json', timeoutMs, MAX_EV_BYTES);
+    } catch (e) {
+      if (e && e.status === 404) throw ApiErr('EV duomenų kol kas nėra.', 'http', 404);
+      throw e;
+    }
+    const v = validateEv(raw);
+    if (!v.ok) throw ApiErr(v.error, 'data');
+    const changed = !evState.db || evState.db.generated_at !== v.db.generated_at;
+    evState.db = v.db;
+    evState.base = base;
+    evState.fetchedAt = Date.now();
+    evState.fromCache = false;
+    evState.lastError = null;
+    evState.memoryOnly = !writeEvCache(base, v.db, evState.fetchedAt);
+    if (changed) evState.stats = null;
+    if (typeof document !== 'undefined') document.dispatchEvent(new CustomEvent('ks:evdata', { detail: Object.assign(evStatus(), { changed }) }));
+    return evState.db;
+  }
+
+  /** EV duomenų bazė: pirmiausia talpykla, fone atnaujinama po 30 min.; nėra duomenų – laukiama tinklo. */
+  async function getEvDb(base, opts = {}) {
+    const refreshMs = (KS.config && KS.config.STATIC_REFRESH_MS) || 30 * 60 * 1000;
+    const timeoutMs = (KS.config && KS.config.REQUEST_TIMEOUT_MS) || 10000;
+    if (evState.base !== base) {
+      evState.db = null;
+      evState.stats = null;
+      evState.base = base;
+      evState.inflight = null;
+      const c = readEvCache(base);
+      if (c) {
+        evState.db = c.db;
+        evState.fetchedAt = c.fetchedAt;
+        evState.fromCache = true;
+      }
+    }
+    const old = !evState.db || opts.force || Date.now() - evState.fetchedAt > refreshMs;
+    if (old && !evState.inflight) {
+      evState.inflight = refreshEv(base, timeoutMs).catch((e) => {
+        evState.lastError = e && e.message ? e.message : 'Nepavyko atnaujinti EV duomenų.';
+        if (evState.db) evState.fromCache = true;
+        throw e;
+      }).finally(() => { evState.inflight = null; });
+    }
+    if (evState.db && !opts.force) {
+      if (evState.inflight) evState.inflight.catch(() => {}); // fono atnaujinimas
+      return evState.db;
+    }
+    try {
+      return await evState.inflight;
+    } catch (e) {
+      if (evState.db) return evState.db;
+      throw e;
+    }
+  }
+
+  /** ev_stats.json (neprivalomas): 404 / klaida -> talpykla arba tuščia statistika (UI naudoja tik ev.json). */
+  async function getEvStats(base) {
+    if (evState.stats) return evState.stats;
+    if (!evState.statsInflight) {
+      const timeoutMs = (KS.config && KS.config.REQUEST_TIMEOUT_MS) || 10000;
+      const empty = () => ({ classes: { ALL: [], AC: [], DC: [], HPC: [] } });
+      evState.statsInflight = fetchJson(base + 'ev_stats.json', timeoutMs, MAX_EV_STATS_BYTES).then((raw) => {
+        const v = validateEvStats(raw);
+        if (!v.ok) throw ApiErr(v.error, 'data');
+        evState.stats = v.stats;
+        if (KS.store) {
+          try {
+            if (JSON.stringify(raw).length < 600000) KS.store.set(EV_STATS_CACHE_KEY, { base, data: raw });
+          } catch (e) { /* ignoruojama */ }
+        }
+        return v.stats;
+      }).catch((e) => {
+        if (e && e.status === 404) { evState.stats = empty(); return evState.stats; }
+        const c = KS.store ? KS.store.get(EV_STATS_CACHE_KEY, null) : null;
+        if (c && c.base === base) {
+          const v = validateEvStats(c.data);
+          if (v.ok) { evState.stats = v.stats; return v.stats; }
+        }
+        return empty(); // nekešuojame – kita užklausa bandys iš naujo
+      }).finally(() => { evState.statsInflight = null; });
+    }
+    return evState.statsInflight;
+  }
+
   KS.staticEngine = {
     // grynos funkcijos (testuojamos Node)
     fold, haversineKm, parseIso, toIso, describe, freshnessStatus, freshnessText, priceObject,
     validateLatest, validateHistory, validateStats, serializeDb, nearby, cheapest, cities, station, batch, history,
     dailyStats, searchCities, exactCity, parsePhoton, readLimited,
-    LIMITS: { MAX_LATEST_BYTES, MAX_HISTORY_BYTES, MAX_STATS_BYTES, MAX_PHOTON_BYTES, MAX_STATIONS, MAX_SERIES_POINTS },
+    validateEv, validateEvStats, serializeEv, evNearby, evCheapest, evStation, evBatch, evDailyStats,
+    LIMITS: { MAX_LATEST_BYTES, MAX_HISTORY_BYTES, MAX_STATS_BYTES, MAX_PHOTON_BYTES, MAX_STATIONS, MAX_SERIES_POINTS, MAX_EV_BYTES, MAX_EV_STATS_BYTES, MAX_EV_STATIONS },
     // įkėlimas
     getDb, getHistory, getStats, check, photon, status,
+    getEvDb, getEvStats, evStatus,
+    get evDb() { return evState.db; },
     get db() { return state.db; },
     _state: state,
   };

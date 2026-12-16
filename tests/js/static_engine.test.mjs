@@ -693,6 +693,176 @@ atest('getStats: tinklo klaida nekešuojama – kitas kvietimas bando iš naujo'
     E._state.stats = null;
   }
 });
+// ---- EV (7 etapas) ----
+const EVN = Date.parse('2026-12-16T12:00:00Z');
+const evSt = (over) => Object.assign({
+  k: 'IBG:1', n: 'EV A', o: 'Inbalance grid', ad: 'Gedimino 1', c: 'Vilnius', la: 54.6872, lo: 25.2797,
+  kw: 50, pc: 'DC', p: 0.3, a: 1, t: 2, d: 0, u: 0,
+  cn: [{ t: 'CCS2', pc: 'DC', kw: 50, p: 0.3, a: 1, n: 1 }, { t: 'TYPE2', pc: 'AC', kw: 22, p: 0.35, a: 0, n: 1 }],
+}, over || {});
+const evDoc = (stations) => ({ schema_version: 1, generated_at: '2026-12-16T11:00:00Z', ev_sync_ok: true,
+  ev_synced_at: '2026-12-16T11:00:00Z', source: 'AB „Via Lietuva“ (OCPI 2.3.0)', license: 'CC BY 4.0', stations });
+const evDb = (stations) => { const r = E.validateEv(evDoc(stations)); assert.ok(r.ok, 'validateEv turi būti ok: ' + r.error); return r.db; };
+
+test('ev validateEv: geras failas priimamas', () => {
+  const r = E.validateEv(evDoc([evSt(), evSt({ k: 'ELD:2', la: 54.7, lo: 25.3 })]));
+  assert.equal(r.ok, true); assert.equal(r.db.stations.length, 2); assert.equal(r.dropped, 0);
+  assert.equal(r.db.sync_ok, true);
+});
+test('ev validateEv: schema_version ir struktūra', () => {
+  assert.equal(E.validateEv(Object.assign(evDoc([evSt()]), { schema_version: 2 })).ok, false);
+  assert.equal(E.validateEv(Object.assign(evDoc([]), { stations: 'x' })).ok, false);
+  assert.equal(E.validateEv(null).ok, false);
+  assert.equal(E.validateEv([]).ok, false);
+  assert.equal(E.validateEv(evDoc(Array.from({ length: 8001 }, () => evSt()))).ok, false);
+});
+test('ev validateEv: kiekvienas blogas įrašas atmetamas (kiti išlieka)', () => {
+  const bad = [
+    evSt({ k: 'XX-1' }), evSt({ k: 'ABCDEFGHI:1' }), evSt({ la: 50 }), evSt({ lo: 30 }), evSt({ la: 'x' }),
+    evSt({ p: 3.0 }), evSt({ p: -1 }), evSt({ p: '0.3' }), evSt({ pc: 'XX' }), evSt({ kw: 1500 }),
+    evSt({ a: 3, t: 2 }), evSt({ a: 1, d: 1, u: 1, t: 2 }), evSt({ cn: [] }),
+    evSt({ cn: [{ t: 'FOO', pc: 'DC', kw: 1, p: 0.3, a: 0, n: 1 }] }),
+    evSt({ cn: [{ t: 'CCS2', pc: 'DC', kw: 50, p: 0.3, a: 2, n: 1 }] }),
+    evSt({ cn: [{ t: 'CCS2', pc: 'DC', kw: 50, p: 0.3, a: 0, n: 1, fn: 'x'.repeat(130), fee: 1 }] }),
+  ];
+  const good = Array.from({ length: 10 }, (_, i) => evSt({ k: 'OK:' + (i + 9) }));
+  bad.forEach((b, i) => {
+    const rr = E.validateEv(evDoc([...good, b]));
+    assert.equal(rr.db ? rr.db.stations.length : 0, 10, 'blogas įrašas #' + i + ' turi būti atmestas');
+  });
+});
+test('ev validateEv: >20 % blogų -> visas failas netinkamas; 20 % – dar priimtas', () => {
+  const good = Array.from({ length: 80 }, (_, i) => evSt({ k: 'G:' + (i + 1) }));
+  const bad20 = Array.from({ length: 20 }, (_, i) => evSt({ k: 'B:' + (i + 1), p: 9 }));
+  assert.equal(E.validateEv(evDoc([...good, ...bad20])).ok, true);
+  const bad21 = bad20.concat([evSt({ k: 'B:99', p: 9 })]);
+  const r = E.validateEv(evDoc([...good.slice(0, 79), ...bad21]));
+  assert.equal(r.ok, false);
+});
+test('ev validateEv: dublikatai ir absurdiški laukai', () => {
+  const pad = Array.from({ length: 10 }, (_, i) => evSt({ k: 'P:' + (i + 1) }));
+  const r = E.validateEv(evDoc([...pad, evSt(), evSt({ k: 'Z:5', ts: 'ne-data' }), evSt({ k: 'Y:6', ts: '0001-01-01T00:00:00Z' })]));
+  assert.equal(r.ok, true);
+  assert.equal(r.db.stations.length, 13, 'dublikatas atmetamas');
+  assert.equal(r.db.stations.find((s) => s.k === 'Z:5').ts, undefined, 'netinkamas ts praleidžiamas');
+});
+test('ev validateEv: tekstų apkarpymas ir bidi valymas', () => {
+  const r = E.validateEv(evDoc([evSt({ n: 'A‮B' + 'x'.repeat(300), o: 'o'.repeat(90), ad: 'a'.repeat(300), c: 'c'.repeat(100) })]));
+  const s = r.db.stations[0];
+  assert.ok(s.n.length <= 120 && !s.n.includes('‮'));
+  assert.ok(s.o.length <= 40 && s.ad.length <= 120 && s.c.length <= 60);
+});
+test('ev validateEv: <script> tekstas lieka duomenimis (renderinama tik textContent)', () => {
+  const r = E.validateEv(evDoc([evSt({ n: '<img src=x onerror=alert(1)>' })]));
+  assert.equal(r.db.stations[0].n, '<img src=x onerror=alert(1)>');
+});
+test('ev validateEvStats: schema, tvarkingumas, netinkami taškai', () => {
+  assert.equal(E.validateEvStats({ schema_version: 2, classes: {} }).ok, false);
+  assert.equal(E.validateEvStats({ schema_version: 1 }).ok, false);
+  const pt = (d, o) => Object.assign({ d, min: 0.2, max: 0.5, avg: 0.3, med: 0.3, n: 10, min_o: 'A', min_c: 'V', max_o: 'B', max_c: 'K', u: '2026-12-15T10:00:00Z' }, o || {});
+  const r = E.validateEvStats({ schema_version: 1, classes: {
+    ALL: [pt('2026-12-15'), pt('2026-12-10'), pt('2026-02-30'), pt('2026-12-30'), pt('2026-12-12', { min: 0.6 }),
+      pt('2026-12-13', { min: 0.1 }), pt('2026-12-14', { med: 0.9 }), pt('2026-12-11', { min: 0.0 })],
+    AC: 'nėra', DC: [], HPC: [pt('2026-12-15', { min: 2.9, max: 2.9, avg: 2.9 })],
+  } });
+  assert.equal(r.ok, true);
+  const dates = r.stats.classes.ALL.map((x) => x.date);
+  eq(dates, ['2026-12-10', '2026-12-13', '2026-12-15']);
+  eq(r.stats.classes.AC, []);
+  eq(r.stats.classes.HPC, []);
+});
+test('evNearby: power AC/DC/HPC filtrai ir kaina iš atitinkančios grupės', () => {
+  const db = evDb([evSt({ k: 'A:1' }), evSt({ k: 'A:2', pc: 'AC', cn: [{ t: 'TYPE2', pc: 'AC', kw: 22, p: 0.25, a: 1, n: 1 }] }),
+    evSt({ k: 'A:3', pc: 'HPC', kw: 300, cn: [{ t: 'CCS2', pc: 'HPC', kw: 300, p: 0.5, a: 1, n: 1 }] })]);
+  const base = { lat: 54.6872, lon: 25.2797, radius_km: 5 };
+  const ac = E.evNearby(db, Object.assign({}, base, { power: 'AC' }), EVN);
+  eq(ac.stations.map((s) => s.id).sort(), ['A:1', 'A:2']);
+  const a1 = ac.stations.find((s) => s.id === 'A:1');
+  assert.equal(a1.min_price, 0.35, 'AC filtre kaina – tik AC grupės');
+  assert.equal(a1.max_kw, 22, 'AC filtre max kW – iš AC grupės');
+  const dc = E.evNearby(db, Object.assign({}, base, { power: 'DC' }), EVN);
+  eq(dc.stations.map((s) => s.id).sort(), ['A:1', 'A:3']);
+  const hpc = E.evNearby(db, Object.assign({}, base, { power: 'HPC' }), EVN);
+  eq(hpc.stations.map((s) => s.id), ['A:3']);
+  const all = E.evNearby(db, base, EVN);
+  assert.equal(all.stations.find((s) => s.id === 'A:1').max_kw, 50, 'be filtro – stotelės kW');
+});
+test('evNearby: connector filtras ir available_only', () => {
+  const db = evDb([evSt({ k: 'B:1' }), evSt({ k: 'B:2', a: 0, t: 2, d: 0, u: 0, cn: [{ t: 'CHADEMO', pc: 'DC', kw: 50, p: 0.4, a: 0, n: 1 }] })]);
+  const base = { lat: 54.6872, lon: 25.2797, radius_km: 5 };
+  eq(E.evNearby(db, Object.assign({}, base, { connector: 'CHADEMO' }), EVN).stations.map((s) => s.id), ['B:2']);
+  eq(E.evNearby(db, Object.assign({}, base, { connector: 'TYPE2' }), EVN).stations.map((s) => s.id), ['B:1']);
+  eq(E.evNearby(db, Object.assign({}, base, { available_only: true }), EVN).stations.map((s) => s.id), ['B:1']);
+});
+test('evNearby: rūšiavimas price (null gale), distance, power; radius ribos', () => {
+  const db = evDb([
+    evSt({ k: 'S:1', p: 0.5, la: 54.6872, lo: 25.3, cn: [{ t: 'CCS2', pc: 'DC', kw: 50, p: 0.5, a: 1, n: 1 }] }),
+    evSt({ k: 'S:2', p: null, la: 54.6872, lo: 25.2797, cn: [{ t: 'CCS2', pc: 'DC', kw: 50, p: null, a: 1, n: 1 }] }),
+    evSt({ k: 'S:3', p: 0.2, kw: 150, la: 54.70, lo: 25.2797, cn: [{ t: 'CCS2', pc: 'DC', kw: 150, p: 0.2, a: 1, n: 1 }] }),
+    evSt({ k: 'S:4', p: 0.0, kw: 300, la: 54.69, lo: 25.2797, cn: [{ t: 'CCS2', pc: 'DC', kw: 300, p: 0.0, a: 1, n: 1 }] }),
+  ]);
+  const base = { lat: 54.6872, lon: 25.2797, radius_km: 50 };
+  const byPrice = E.evNearby(db, base, EVN).stations.map((s) => s.id);
+  eq(byPrice, ['S:4', 'S:3', 'S:1', 'S:2'], 'nemokama 0 pirma, null – gale');
+  const byDist = E.evNearby(db, Object.assign({}, base, { sort: 'distance', radius_km: 0.1 }), EVN);
+  assert.equal(byDist.radius_km, 0.5, 'radius clamp į 0.5');
+  const dist = E.evNearby(db, Object.assign({}, base, { sort: 'distance' }), EVN).stations.map((s) => s.distance_km);
+  eq(dist, [...dist].sort((a, b) => a - b));
+  const pw = E.evNearby(db, Object.assign({}, base, { sort: 'power' }), EVN).stations.map((s) => s.id);
+  assert.equal(pw[0], 'S:4', 'didžiausia galia pirma');
+  const lim = E.evNearby(db, Object.assign({}, base, { limit: 2 }), EVN);
+  assert.equal(lim.count, 2); assert.equal(lim.total, 4); assert.equal(lim.stations.length, 2);
+});
+test('evCheapest: 0.05–2.5 ribos, nemokamos ir be kainos neįtraukiamos, t>0&&d==t išmetamas', () => {
+  const db = evDb([
+    evSt({ k: 'C:1', p: 0.3, cn: [{ t: 'CCS2', pc: 'DC', kw: 50, p: 0.3, a: 1, n: 1 }] }),
+    evSt({ k: 'C:2', p: 0.0, cn: [{ t: 'CCS2', pc: 'DC', kw: 50, p: 0.0, a: 1, n: 1 }] }),
+    evSt({ k: 'C:3', p: null, cn: [{ t: 'CCS2', pc: 'DC', kw: 50, p: null, a: 1, n: 1 }] }),
+    evSt({ k: 'C:4', p: 2.5, cn: [{ t: 'CCS2', pc: 'DC', kw: 50, p: 2.5, a: 1, n: 1 }] }),
+    evSt({ k: 'C:5', p: 0.1, a: 0, d: 2, u: 0, t: 2, cn: [{ t: 'CCS2', pc: 'DC', kw: 50, p: 0.1, a: 0, n: 2 }] }),
+    evSt({ k: 'C:6', p: 0.2, a: 0, d: 0, u: 2, t: 2, cn: [{ t: 'CCS2', pc: 'DC', kw: 50, p: 0.2, a: 0, n: 2 }] }),
+  ]);
+  const r = E.evCheapest(db, {}, EVN);
+  eq(r.stations.map((s) => s.id), ['C:6', 'C:1', 'C:4'], 'kaina 2.50 įeina (riba įtraukianti)');
+  assert.equal(r.stations.length, r.count);
+});
+test('evCheapest: miesto filtras fold-u, limit clamp, galios filtras', () => {
+  const db = evDb([evSt({ k: 'M:1', c: 'Vilnius' }), evSt({ k: 'M:2', c: 'Kaunas', p: 0.2, cn: [{ t: 'CCS2', pc: 'DC', kw: 50, p: 0.2, a: 1, n: 1 }] })]);
+  const v = E.evCheapest(db, { city: 'vilnius' }, EVN);
+  eq(v.stations.map((s) => s.id), ['M:1']);
+  assert.equal(v.city, 'vilnius');
+  assert.equal(E.evCheapest(db, { limit: 0 }, EVN).stations.length, 1, 'limit clamp į 1');
+  assert.equal(E.evCheapest(db, { power: 'AC' }, EVN).stations.length, 1, 'AC: tik AC grupės kaina');
+});
+test('evStation / evBatch: regex, max 50, dublikatai, missing', () => {
+  const db = evDb([evSt({ k: 'IBG:1' }), evSt({ k: 'ELD:2' })]);
+  assert.equal(E.evStation(db, 'bad', EVN), null);
+  assert.equal(E.evStation(db, 'IBG:1', EVN).id, 'IBG:1');
+  const b = E.evBatch(db, ['IBG:1', 'IBG:1', 'NO:9', 'ELD:2'], EVN);
+  assert.equal(b.count, 2); eq(b.missing, ['NO:9']);
+  const many = Array.from({ length: 60 }, (_, i) => 'X:' + (i + 1));
+  const m = E.evBatch(db, many, EVN);
+  assert.equal(m.missing.length, 50, 'apdorojama tik 50');
+});
+test('evDailyStats: power/days, gyvas šiandienos taškas', () => {
+  const db = evDb([evSt({ k: 'D:1', p: 0.3, cn: [{ t: 'CCS2', pc: 'DC', kw: 50, p: 0.3, a: 1, n: 1 }] }),
+    evSt({ k: 'D:2', p: 0.6, cn: [{ t: 'CCS2', pc: 'DC', kw: 50, p: 0.6, a: 1, n: 1 }] })]);
+  const stats = { classes: { ALL: [{ date: '2026-12-10', min: 0.2, max: 0.9, avg: 0.5, median: 0.5, count: 5 }], AC: [], DC: [], HPC: [] } };
+  const r = E.evDailyStats(db, stats, 'all', 0, EVN);
+  assert.equal(r.power, 'ALL');
+  const last = r.points[r.points.length - 1];
+  assert.equal(last.date, '2026-12-16');
+  assert.equal(last.min, 0.3); assert.equal(last.max, 0.6); assert.equal(last.count, 2);
+  assert.equal(E.evDailyStats(db, stats, 'XX', 30, EVN).power, 'ALL');
+  assert.equal(E.evDailyStats(null, stats, 'ALL', 1, EVN).points.length, 0, 'days=1 – tik šiandiena (be gyvo taško)');
+  const dc = E.evDailyStats(db, stats, 'DC', 0, EVN);
+  assert.equal(dc.points.length, 1, 'DC: tik gyvas taškas');
+});
+test('evCleanStation: a+d+u <= t (sugadinti skaičiai atmetami)', () => {
+  const r = E.validateEv(evDoc([evSt({ k: 'Q:1', a: 1, d: 1, u: 1, t: 2 })]));
+  assert.equal(r.db ? r.db.stations.length : 0, 0);
+});
+
 for (const [name, fn] of asyncTests) {
   try {
     await fn();

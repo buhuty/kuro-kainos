@@ -97,7 +97,12 @@ def _read_limited(resp: httpx.Response, limit: int, url: str) -> bytes:
     return bytes(buf)
 
 
-def fetch_json(
+def fetch_json(url: str, *args, **kwargs) -> Any:
+    """Parsiunčia ir išparsina JSON (žr. `fetch_json_ex`; grąžina tik JSON)."""
+    return fetch_json_ex(url, *args, **kwargs)[0]
+
+
+def fetch_json_ex(
     url: str,
     params: Optional[Mapping[str, Any]] = None,
     data: Optional[Mapping[str, Any]] = None,
@@ -108,7 +113,8 @@ def fetch_json(
     max_bytes: Optional[int] = None,
     url_check: Optional[Callable[[str], bool]] = None,
 ) -> Any:
-    """Parsiunčia ir išparsina JSON. Nepavykus – `HttpError`.
+    """Parsiunčia ir išparsina JSON; grąžina `(json, atsakymo_antraštės)`.
+    Nepavykus – `HttpError`.
 
     `max_bytes` – dydžio riba (numatyta MAX_RESPONSE_BYTES) tikrinama PRIEŠ
     skaitant: pagal Content-Length ir srautu (iter_bytes skaitiklis, išpakuoti
@@ -129,6 +135,7 @@ def fetch_json(
         while True:
             retry_after = None
             body = b""
+            resp_headers: Any = {}
             try:
                 with client.stream(method, url, params=params, data=data,
                                    headers=hdrs, timeout=timeout) as resp:
@@ -138,6 +145,7 @@ def fetch_json(
                             raise HttpError(f"Neleistinas galutinis URL: {resp.url}",
                                             status, url, retryable=False)
                         body = _read_limited(resp, limit, url)
+                        resp_headers = resp.headers
                     else:
                         retry_after = _parse_retry_after(resp.headers.get("Retry-After"))
             except (httpx.DecodingError, httpx.TooManyRedirects) as exc:
@@ -149,7 +157,7 @@ def fetch_json(
             else:
                 if status < 400:
                     try:
-                        return json.loads(body)
+                        return json.loads(body), resp_headers
                     except (ValueError, RecursionError) as exc:  # įsk. per gilų JSON
                         raise HttpError(f"Netinkamas JSON: {type(exc).__name__}: "
                                         f"{str(exc)[:200]}", status, url,

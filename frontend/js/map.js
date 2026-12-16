@@ -13,6 +13,10 @@
   let moveCb = null;
   let suppressMove = false;
   let items = []; // [{ll, el, cheapest, rank}] – persidengimo mažinimui
+  let evList = null; // EV režime: [S] (null – degalų režimas)
+  const EV_CELL = 58; // px – grid sutraukimo ląstelė
+  const EV_MAX_MARKERS = 120; // maks. vienu metu piešiamų DOM žymeklių
+  const EV_NO_CLUSTER_ZOOM = 17; // nuo šio zoom – pavienės stotelės (iki EV_MAX_MARKERS artimiausių centrui)
 
   const ZOOM_FOR_RADIUS = { 3: 13, 5: 12, 10: 11, 25: 10 };
 
@@ -44,7 +48,17 @@
     meLayer = L.layerGroup().addTo(map);
     map.on('moveend', onMoveEnd);
     map.on('zoomend', declutter);
+    map.on('moveend', drawEv);
     return map;
+  }
+
+  let attrEv = false;
+  function setAttribution(ev) {
+    if (!map || attrEv === ev) return;
+    const a = map.attributionControl;
+    a.removeAttribution(attrEv ? 'EV: AB „Via Lietuva“ (CC BY 4.0)' : 'Kainos: ENA');
+    a.addAttribution(ev ? 'EV: AB „Via Lietuva“ (CC BY 4.0)' : 'Kainos: ENA');
+    attrEv = ev;
   }
 
   function invalidate() {
@@ -113,6 +127,8 @@
     const L = window.L;
     stationsLayer.clearLayers();
     items = [];
+    evList = null;
+    setAttribution(false);
     const fuel = opts.fuel;
     const priced = stations.filter((s) => fmt.priceOf(s, fuel));
     const min = priced.length ? Math.min(...priced.map((s) => s.prices[fuel].price)) : null;
@@ -160,6 +176,145 @@
     declutter();
   }
 
+  /* ------------------------------------------------------------------ EV */
+  const EV_OCC_CLS = { available: 'fresh', busy: 'aging', down: 'stale', unknown: 'stale' };
+
+  /** EV žymeklis: kaina (€/kWh be vieneto), spalva pagal užimtumą; be kainos – taškas. */
+  function evMarkerEl(s) {
+    const price = fmt.num(s.min_price);
+    const cls = EV_OCC_CLS[s.occupancy] || 'stale';
+    if (price === null) {
+      const dot = document.createElement('div');
+      dot.className = 'pm-dot ev-dot ' + cls;
+      return dot;
+    }
+    const box = document.createElement('div');
+    box.className = 'pm ev-pm ' + cls;
+    const bolt = document.createElement('span');
+    bolt.className = 'pm-bolt';
+    bolt.setAttribute('aria-hidden', 'true');
+    bolt.textContent = '⚡';
+    const txt = document.createElement('span');
+    txt.className = 'pm-price';
+    txt.textContent = price === 0 ? '0' : fmt.evPriceShort(price);
+    box.append(bolt, txt);
+    return box;
+  }
+
+  function evClusterEl(members) {
+    const prices = members.map((m) => fmt.num(m.s.min_price)).filter((p) => p !== null);
+    const box = document.createElement('div');
+    box.className = 'pm-cluster';
+    const n = document.createElement('span');
+    n.className = 'pm-cluster-n';
+    n.textContent = String(members.length);
+    box.appendChild(n);
+    if (prices.length) {
+      const sub = document.createElement('span');
+      sub.className = 'pm-cluster-p';
+      sub.textContent = 'nuo ' + fmt.evPriceShort(Math.min(...prices));
+      box.appendChild(sub);
+    }
+    return box;
+  }
+
+  function addEvMarker(ll, node, title, extra, onClick) {
+    const L = window.L;
+    const icon = L.divIcon({ html: node, className: 'pm-wrap', iconSize: [0, 0], iconAnchor: [0, 0] });
+    const m = L.marker(ll, { icon, title, alt: title, keyboard: true, riseOnHover: true, zIndexOffset: extra || 0 });
+    m.on('click', onClick);
+    stationsLayer.addLayer(m);
+  }
+
+  /**
+   * Perpiešia TIK matomas stoteles: grid sutraukimas (ląstelė EV_CELL px) žemesniuose zoom lygiuose,
+   * aukščiausiame – ne daugiau EV_MAX_MARKERS artimiausių centrui. Iš 500+ stotelių DOM'e
+   * visada <= ~EV_MAX_MARKERS žymeklių; skaičiavimai – tik su bounds ribose esančiomis stotelėmis.
+   */
+  function drawEv() {
+    if (!map || !evList || !stationsLayer) return;
+    const L = window.L;
+    stationsLayer.clearLayers();
+    const bounds = map.getBounds().pad(0.15);
+    const zoom = map.getZoom();
+    const vis = [];
+    evList.forEach((s) => {
+      const lat = Number(s.lat);
+      const lon = Number(s.lon);
+      if (!Number.isFinite(lat) || !Number.isFinite(lon) || !bounds.contains([lat, lon])) return;
+      vis.push({ s, ll: L.latLng(lat, lon), pt: map.latLngToLayerPoint([lat, lon]) });
+    });
+    const label = (s) => fmt.evTitle(s) + ' – ' + (s.min_price === null || s.min_price === undefined ? 'kaina nenurodyta' : fmt.evPrice(s.min_price));
+    if (zoom >= EV_NO_CLUSTER_ZOOM) {
+      const c = map.getCenter();
+      vis.sort((a, b) => a.ll.distanceTo(c) - b.ll.distanceTo(c));
+      vis.slice(0, EV_MAX_MARKERS).forEach((v) => {
+        addEvMarker(v.ll, evMarkerEl(v.s), label(v.s), v.s.min_price === 0 ? 500 : 0, () => { if (selectCb) selectCb(v.s); });
+      });
+      return;
+    }
+    const cells = new Map();
+    vis.forEach((v) => {
+      const key = Math.floor(v.pt.x / EV_CELL) + ':' + Math.floor(v.pt.y / EV_CELL);
+      const cell = cells.get(key);
+      if (cell) cell.push(v); else cells.set(key, [v]);
+    });
+    const c0 = map.getCenter();
+    const dist = (members) => {
+      let la = 0;
+      let lo = 0;
+      members.forEach((v) => { la += v.ll.lat; lo += v.ll.lng; });
+      return L.latLng(la / members.length, lo / members.length).distanceTo(c0);
+    };
+    const ordered = Array.from(cells.values());
+    if (ordered.length > EV_MAX_MARKERS) {
+      ordered.forEach((m) => { m.d = dist(m); });
+      ordered.sort((a, b) => a.d - b.d);
+    }
+    ordered.slice(0, EV_MAX_MARKERS).forEach((members) => {
+      if (members.length === 1) {
+        const v = members[0];
+        addEvMarker(v.ll, evMarkerEl(v.s), label(v.s), v.s.min_price === 0 ? 500 : 0, () => { if (selectCb) selectCb(v.s); });
+        return;
+      }
+      // Sutrauktas: padėtis – narių centras; paspaudus – priartinama prie narių.
+      let la = 0;
+      let lo = 0;
+      members.forEach((v) => { la += v.ll.lat; lo += v.ll.lng; });
+      const ll = L.latLng(la / members.length, lo / members.length);
+      const bb = L.latLngBounds(members.map((v) => v.ll));
+      addEvMarker(ll, evClusterEl(members), members.length + ' įkrovimo stotelių – priartinti', 200, () => {
+        map.fitBounds(bb, { padding: [48, 48], maxZoom: 17 });
+      });
+    });
+  }
+
+  /** EV žymekliai. stations: [S]; opts: {center:[lat,lon], radius, fit}. */
+  function renderEv(stations, opts) {
+    if (!ensure()) return;
+    setAttribution(true);
+    stationsLayer.clearLayers();
+    items = [];
+    evList = Array.isArray(stations) ? stations : [];
+    if (opts && opts.center) {
+      loadedCenter = opts.center;
+      loadedRadius = opts.radius || 5;
+      if (opts.fit) {
+        suppressMove = true;
+        map.setView(opts.center, ZOOM_FOR_RADIUS[opts.radius] || 12, { animate: false });
+        setTimeout(() => { suppressMove = false; }, 300);
+      }
+    }
+    drawEv();
+  }
+
+  function clearStations() {
+    evList = null;
+    items = [];
+    if (stationsLayer) stationsLayer.clearLayers();
+  }
+
+
   function setMe(lat, lon, accuracy) {
     if (!ensure()) return;
     const L = window.L;
@@ -192,6 +347,8 @@
     ensure,
     invalidate,
     render,
+    renderEv,
+    clearStations,
     setMe,
     clearMe,
     setView,

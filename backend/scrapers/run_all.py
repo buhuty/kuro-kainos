@@ -7,6 +7,9 @@
 2. Kainos – iš šaltinių sąrašo `sources` arba aplinkos kintamojo
    `KURO_PRICE_SOURCES` (kableliais, numatyta "ena"). Galimi: ena, waze.
    Waze numatytai išjungtas, nes jo API grąžina 403 (žr. waze_prices.py).
+3. EV stotelės (AB „Via Lietuva“) – tik pilnam LT paleidimui (be `regions`), po
+   degalų kainų, savo izoliuotame try/except; EV klaida NEkeičia degalų išėjimo
+   kodo (rezultate `ev` laukas). Išjungti: `KURO_EV_SYNC=0` arba `sync_all(ev=False)`.
 Kiekvienas žingsnis izoliuotas – vieno klaida nenutraukia kitų.
 
 CLI:
@@ -23,7 +26,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, Optional
 
 from backend import database as db
-from backend.scrapers import ena_prices, osm_stations, waze_prices
+from backend.scrapers import ena_prices, ev_vialietuva, osm_stations, waze_prices
 
 log = logging.getLogger(__name__)
 
@@ -91,7 +94,14 @@ def configured_sources(sources=None) -> list[str]:
     return out
 
 
-def sync_all(conn: sqlite3.Connection, regions=None, sources=None) -> dict[str, Any]:
+def ev_enabled(ev: Optional[bool] = None) -> bool:
+    if ev is not None:
+        return bool(ev)
+    return os.environ.get("KURO_EV_SYNC", "1").strip().lower() not in ("0", "false", "no", "off")
+
+
+def sync_all(conn: sqlite3.Connection, regions=None, sources=None,
+             ev: Optional[bool] = None) -> dict[str, Any]:
     result: dict[str, Any] = {"osm": None, "prices": {}}
     try:
         if osm_needs_refresh(conn):
@@ -107,6 +117,13 @@ def sync_all(conn: sqlite3.Connection, regions=None, sources=None) -> dict[str, 
         except Exception as exc:  # noqa: BLE001
             log.error("Kainų šaltinis %s nepavyko: %s", name, exc)
             result["prices"][name] = {"status": "error", "error": str(exc)}
+    # EV stotelės (nacionalinis šaltinis – tik pilnam LT paleidimui). Visiškai izoliuota.
+    if not regions and ev_enabled(ev):
+        try:
+            result["ev"] = ev_vialietuva.sync_ev(conn)
+        except Exception as exc:  # noqa: BLE001
+            log.error("EV žingsnis nepavyko: %s", exc)
+            result["ev"] = {"status": "error", "error": str(exc)}
     # Kasdienė LT statistika (tik pilnam LT sinchronizavimui, kad regioninis testas neiškreiptų LT min/max).
     if not regions:
         try:
@@ -133,11 +150,12 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description="OSM + kainų sinchronizacija")
     ap.add_argument("--region", action="append")
     ap.add_argument("--source", action="append", help="ena / waze (kartojamas)")
+    ap.add_argument("--no-ev", action="store_true", help="neleisti EV stotelių sinchronizavimo")
     args = ap.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
     conn = db.get_connection()
     db.init_db(conn)
-    res = sync_all(conn, args.region, args.source)
+    res = sync_all(conn, args.region, args.source, ev=False if args.no_ev else None)
     print(json.dumps(res, ensure_ascii=False, indent=1, default=str)[:4000])
     return exit_code_for(res)
 
