@@ -1,0 +1,333 @@
+"""3 etapas: frontend statinė patikra (be naršyklės).
+
+- `node --check` visiems frontend/js/*.js (praleidžiama, jei nėra node);
+- index.html nurodo tik lokalius script/css failus, ir jie egzistuoja;
+- JS kode nėra nesaugaus HTML įterpimo (innerHTML / insertAdjacentHTML / document.write / eval);
+- 4 bottom nav skirtukai, Waze / Google Maps URL šablonai pagal specifikaciją;
+- FastAPI pateikia `/` (index.html) ir statinius failus;
+- tests/js/format.test.mjs (node) – formatavimo funkcijos.
+"""
+from __future__ import annotations
+
+import re
+import shutil
+import subprocess
+from html.parser import HTMLParser
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+
+from backend import main
+
+ROOT = Path(__file__).resolve().parent.parent
+FRONTEND = ROOT / "frontend"
+JS_DIR = FRONTEND / "js"
+INDEX = FRONTEND / "index.html"
+JS_FILES = sorted(JS_DIR.glob("*.js"))
+NODE = shutil.which("node")
+
+needs_node = pytest.mark.skipif(NODE is None, reason="node nerastas sistemoje")
+
+
+class _RefParser(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.scripts: list[str | None] = []
+        self.styles: list[str] = []
+        self.links: list[dict] = []
+        self.inline_scripts = 0
+        self.nav_buttons: list[dict] = []
+        self.ids: list[str] = []
+        self._in_nav = False
+
+    def handle_starttag(self, tag, attrs):
+        a = dict(attrs)
+        if "id" in a:
+            self.ids.append(a["id"])
+        if tag == "script":
+            self.scripts.append(a.get("src"))
+            if not a.get("src"):
+                self.inline_scripts += 1
+        elif tag == "link":
+            self.links.append(a)
+            if (a.get("rel") or "").lower() == "stylesheet":
+                self.styles.append(a.get("href") or "")
+        elif tag == "nav" and "bottom-nav" in (a.get("class") or ""):
+            self._in_nav = True
+        elif tag == "button" and self._in_nav:
+            self.nav_buttons.append(a)
+
+    def handle_endtag(self, tag):
+        if tag == "nav":
+            self._in_nav = False
+
+
+@pytest.fixture(scope="module")
+def html() -> str:
+    return INDEX.read_text(encoding="utf-8")
+
+
+@pytest.fixture(scope="module")
+def parsed(html) -> _RefParser:
+    p = _RefParser()
+    p.feed(html)
+    return p
+
+
+def _is_remote(url: str) -> bool:
+    return bool(re.match(r"^\s*(https?:)?//", url, re.I))
+
+
+# --------------------------------------------------------------------------
+# JS sintaksė
+# --------------------------------------------------------------------------
+def test_js_files_present():
+    names = {p.name for p in JS_FILES}
+    assert {"config.js", "format.js", "api.js", "ui.js", "map.js", "app.js"} <= names
+
+
+@needs_node
+@pytest.mark.parametrize("js", JS_FILES, ids=lambda p: p.name)
+def test_node_check_syntax(js):
+    r = subprocess.run([NODE, "--check", str(js)], capture_output=True, text=True, timeout=30)
+    assert r.returncode == 0, f"{js.name}: {r.stderr}"
+
+
+@needs_node
+def test_node_check_vendor_leaflet():
+    leaflet = FRONTEND / "vendor" / "leaflet" / "leaflet.js"
+    assert leaflet.is_file()
+    r = subprocess.run([NODE, "--check", str(leaflet)], capture_output=True, text=True, timeout=30)
+    assert r.returncode == 0, r.stderr
+
+
+@needs_node
+def test_format_js_unit_tests():
+    r = subprocess.run([NODE, str(ROOT / "tests" / "js" / "format.test.mjs")],
+                       capture_output=True, text=True, timeout=60, cwd=ROOT)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "0 nepavyko" in r.stdout
+
+
+# --------------------------------------------------------------------------
+# index.html nuorodos
+# --------------------------------------------------------------------------
+def test_only_local_scripts_and_styles(parsed):
+    assert parsed.scripts, "index.html neturi <script>"
+    assert parsed.inline_scripts == 0, "inline <script> (CSP: script-src 'self')"
+    for src in parsed.scripts:
+        assert not _is_remote(src), f"išorinis script: {src}"
+    for href in parsed.styles:
+        assert not _is_remote(href), f"išorinis stylesheet: {href}"
+    for link in parsed.links:
+        href = link.get("href") or ""
+        assert not _is_remote(href), f"išorinis <link>: {href}"
+
+
+def test_no_http_cdn_anywhere_in_html(html):
+    # Jokių CDN (unpkg, jsdelivr, cdnjs ...) ar http(s) šaltinių src/href atributuose.
+    for m in re.finditer(r"""(?:src|href)\s*=\s*["']([^"']+)["']""", html, re.I):
+        assert not _is_remote(m.group(1)), m.group(0)
+    assert not re.search(r"unpkg|jsdelivr|cdnjs|googleapis|cloudflare", html, re.I)
+
+
+def test_referenced_files_exist(parsed):
+    refs = [s for s in parsed.scripts if s] + parsed.styles
+    assert "vendor/leaflet/leaflet.js" in refs and "vendor/leaflet/leaflet.css" in refs
+    for ref in refs:
+        p = FRONTEND / ref.split("?")[0]
+        assert p.is_file(), f"nerastas failas: {ref}"
+    # Visi js/*.js failai įtraukti į index.html
+    included = {Path(s).name for s in parsed.scripts if s and s.startswith("js/")}
+    assert included == {p.name for p in JS_FILES}
+
+
+def test_script_order(parsed):
+    order = [Path(s).name for s in parsed.scripts if s]
+    assert order[0] == "leaflet.js"
+    assert order.index("config.js") < order.index("format.js") < order.index("ui.js") < order.index("app.js")
+    assert order[-1] == "app.js"
+
+
+def test_css_has_no_remote_urls():
+    for css in list((FRONTEND / "css").glob("*.css")):
+        text = css.read_text(encoding="utf-8")
+        for m in re.finditer(r"url\(\s*['\"]?([^'\")]+)", text):
+            assert not _is_remote(m.group(1)), f"{css.name}: {m.group(0)}"
+        assert not re.search(r"@import\s+(url\()?\s*['\"]?(https?:)?//", text), css.name
+
+
+def test_leaflet_images_present():
+    img = FRONTEND / "vendor" / "leaflet" / "images"
+    for name in ("marker-icon.png", "marker-shadow.png", "layers.png"):
+        assert (img / name).is_file(), name
+
+
+def test_viewport_and_lang(html):
+    assert '<html lang="lt">' in html
+    assert re.search(r'<meta name="viewport" content="[^"]*width=device-width', html)
+
+
+def test_unique_ids(parsed):
+    dup = {i for i in parsed.ids if parsed.ids.count(i) > 1}
+    assert not dup, f"pasikartojantys id: {dup}"
+
+
+# --------------------------------------------------------------------------
+# Saugumas: jokio HTML įterpimo iš kintamųjų
+# --------------------------------------------------------------------------
+_COMMENT_LINE = re.compile(r"^\s*(//|\*|/\*)")
+UNSAFE = [
+    (re.compile(r"\.(innerHTML|outerHTML)\s*\+?="), "innerHTML/outerHTML priskyrimas"),
+    (re.compile(r"\binsertAdjacentHTML\s*\("), "insertAdjacentHTML"),
+    (re.compile(r"\bdocument\.write(ln)?\s*\("), "document.write"),
+    (re.compile(r"\beval\s*\("), "eval"),
+    (re.compile(r"\bnew\s+Function\s*\("), "new Function"),
+    (re.compile(r"\bcreateContextualFragment\s*\("), "createContextualFragment"),
+    (re.compile(r"setTimeout\s*\(\s*['\"`]"), "setTimeout su eilute"),
+]
+
+
+@pytest.mark.parametrize("js", JS_FILES, ids=lambda p: p.name)
+def test_no_unsafe_html_sinks(js):
+    bad = []
+    for no, line in enumerate(js.read_text(encoding="utf-8").splitlines(), 1):
+        if _COMMENT_LINE.match(line):
+            continue  # komentarai
+        for rx, what in UNSAFE:
+            if rx.search(line):
+                bad.append(f"{js.name}:{no}: {what}: {line.strip()[:120]}")
+    assert not bad, "\n".join(bad)
+
+
+def test_external_links_have_noopener():
+    for js in JS_FILES:
+        text = js.read_text(encoding="utf-8")
+        for m in re.finditer(r"target:\s*'_blank'[^}]*", text):
+            assert "noopener" in m.group(0), f"{js.name}: {m.group(0)[:120]}"
+
+
+# --------------------------------------------------------------------------
+# Struktūra pagal specifikaciją
+# --------------------------------------------------------------------------
+def test_bottom_nav_has_four_tabs(parsed, html):
+    tabs = [b.get("data-tab") for b in parsed.nav_buttons]
+    assert tabs == ["nearby", "map", "cheapest", "favorites"]
+    for t in tabs:
+        assert f'id="panel-{t}"' in html, f"nėra panelės panel-{t}"
+    for label in ("Artimiausios", "Žemėlapis", "Pigiausia LT", "Mano degalinės"):
+        assert f"<span>{label}</span>" in html
+
+
+def test_dark_mode_support():
+    css = (FRONTEND / "css" / "app.css").read_text(encoding="utf-8")
+    assert re.search(r"prefers-color-scheme:\s*dark", css)
+
+
+def test_navigation_url_templates():
+    app_js = (JS_DIR / "app.js").read_text(encoding="utf-8")
+    assert "'https://waze.com/ul?ll=' + ll + '&navigate=yes'" in app_js
+    assert "'https://www.google.com/maps/dir/?api=1&destination=' + ll" in app_js
+
+
+def _navlinks_js() -> str:
+    app_js = (JS_DIR / "app.js").read_text(encoding="utf-8")
+    m = re.search(r"function navLinks\(s\) \{.*?\n  \}\n", app_js, re.S)
+    assert m, "navLinks() nerasta app.js"
+    return m.group(0)
+
+
+def _run_navlinks(body: str) -> subprocess.CompletedProcess:
+    return subprocess.run([NODE, "-e", _navlinks_js() + body], capture_output=True, text=True, timeout=30)
+
+
+@needs_node
+def test_navigation_urls_generated_by_navlinks():
+    """navLinks() logika (iškirpta iš app.js) duoda tikslius specifikacijos URL."""
+    r = _run_navlinks("""
+const r = navLinks({lat: 54.6872, lon: 25.2797});
+const ok = r.waze === 'https://waze.com/ul?ll=54.687200,25.279700&navigate=yes'
+  && r.gmaps === 'https://www.google.com/maps/dir/?api=1&destination=54.687200,25.279700'
+  && navLinks({lat: 'x', lon: 25}) === null && navLinks({lat: 91, lon: 25}) === null
+  && navLinks({}) === null;
+console.log(JSON.stringify(r));
+process.exit(ok ? 0 : 1);
+""")
+    assert r.returncode == 0, r.stdout + r.stderr
+
+
+@needs_node
+def test_navlinks_rejects_null_coordinates():
+    r = _run_navlinks("""
+const bad = [{lat: null, lon: 25}, {lat: 54.6, lon: null}, {lat: '', lon: ''}, {lat: true, lon: 25}];
+const res = bad.map(navLinks);
+console.log(JSON.stringify(res));
+process.exit(res.every((x) => x === null) ? 0 : 1);
+""")
+    assert r.returncode == 0, r.stdout + r.stderr
+
+
+def test_config_spec_options():
+    cfg = (JS_DIR / "config.js").read_text(encoding="utf-8")
+    assert "FUELS: ['95', '98', 'D', 'LPG']" in cfg
+    assert "RADII: [3, 5, 10, 25]" in cfg
+    for label in ("Pigiausios", "Artimiausios", "Naujausios"):
+        assert f"label: '{label}'" in cfg
+    for city in ("Vilnius", "Kaunas", "Klaipėda", "Šiauliai", "Panevėžys"):
+        assert f"name: '{city}'" in cfg
+
+
+# --------------------------------------------------------------------------
+# FastAPI statiniai failai
+# --------------------------------------------------------------------------
+@pytest.fixture
+def client(tmp_path, monkeypatch):
+    monkeypatch.setenv("KURO_DB_PATH", str(tmp_path / "fe.db"))
+    monkeypatch.setenv("DISABLE_SCHEDULER", "1")
+    with TestClient(main.create_app(), client=("127.0.0.1", 50001)) as c:
+        yield c
+
+
+def test_root_serves_index(client):
+    r = client.get("/")
+    assert r.status_code == 200
+    assert r.headers["content-type"].startswith("text/html")
+    assert r.text == INDEX.read_text(encoding="utf-8")
+    r2 = client.get("/index.html")
+    assert r2.status_code == 200 and "Kuro Sargas" in r2.text
+
+
+@pytest.mark.parametrize("path,ctype", [
+    ("js/config.js", "javascript"),
+    ("js/format.js", "javascript"),
+    ("js/api.js", "javascript"),
+    ("js/ui.js", "javascript"),
+    ("js/map.js", "javascript"),
+    ("js/app.js", "javascript"),
+    ("css/app.css", "text/css"),
+    ("vendor/leaflet/leaflet.js", "javascript"),
+    ("vendor/leaflet/leaflet.css", "text/css"),
+    ("vendor/leaflet/images/marker-icon.png", "image/png"),
+])
+def test_static_files_served(client, path, ctype):
+    r = client.get("/" + path)
+    assert r.status_code == 200, path
+    assert ctype in r.headers["content-type"]
+    assert r.content == (FRONTEND / path).read_bytes()
+    assert r.headers.get("x-content-type-options") == "nosniff"
+
+
+def test_missing_static_is_404_and_api_not_shadowed(client):
+    assert client.get("/js/nera.js").status_code == 404
+    r = client.get("/api/nera-tokio")
+    assert r.status_code == 404
+    assert r.headers["content-type"].startswith("application/json")
+    assert client.get("/api/status").status_code == 200
+
+
+def test_no_path_traversal(client):
+    for p in ("/../backend/main.py", "/%2e%2e/backend/main.py", "/js/..%2f..%2fbackend%2fmain.py"):
+        r = client.get(p)
+        assert r.status_code in (400, 404), p
+        assert "create_app" not in r.text

@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="lt">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#ffffff" id="meta-theme-color">
+  <meta name="color-scheme" content="light dark">
+  <meta name="description" content="Kuro Sargas – pigiausi degalai šalia jūsų: 95, 98, dyzelinas ir LPG visoje Lietuvoje.">
+  <meta name="format-detection" content="telephone=no">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://tile.openstreetmap.org; connect-src 'self' http: https:; object-src 'none'; base-uri 'none'">
+  <title>Kuro Sargas</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="vendor/leaflet/leaflet.css">
+  <link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+  <a class="skip-link" href="#main">Pereiti prie turinio</a>
+
+  <header class="app-header">
+    <div class="brand">
+      <svg class="brand-logo" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+        <path fill="currentColor" d="M5 3h8a2 2 0 0 1 2 2v6h1a2 2 0 0 1 2 2v4a1 1 0 0 0 2 0V9.4l-2.3-2.3 1.4-1.4L22 8.6V17a3 3 0 0 1-6 0v-4h-1v8H3V5a2 2 0 0 1 2-2zm0 2v5h8V5H5z"/>
+      </svg>
+      <h1 class="brand-title">Kuro Sargas</h1>
+    </div>
+    <div class="header-actions">
+      <button type="button" class="icon-btn" id="btn-theme" aria-label="Spalvų režimas: automatinis" title="Spalvų režimas">
+        <span class="theme-icon" aria-hidden="true"></span>
+      </button>
+      <button type="button" class="icon-btn" id="btn-settings" aria-label="Nustatymai" title="Nustatymai">
+        <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="currentColor" d="M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58a.49.49 0 0 0 .12-.61l-1.92-3.32a.49.49 0 0 0-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54a.48.48 0 0 0-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96a.48.48 0 0 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58a.49.49 0 0 0-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32a.49.49 0 0 0-.12-.61l-2.01-1.58zM12 15.6A3.6 3.6 0 1 1 12 8.4a3.6 3.6 0 0 1 0 7.2z"/></svg>
+      </button>
+    </div>
+  </header>
+
+  <div class="status-banner" id="status-banner" role="status" aria-live="polite" hidden>
+    <span class="status-text" id="status-text"></span>
+    <button type="button" class="link-btn" id="status-retry">Atnaujinti</button>
+  </div>
+
+  <main id="main" class="app-main" tabindex="-1">
+    <!-- ARTIMIAUSIOS -->
+    <section class="panel" id="panel-nearby" data-tab="nearby" aria-labelledby="tab-nearby">
+      <div class="loc-box">
+        <button type="button" class="btn btn-primary btn-block btn-gps" id="btn-gps">
+          <span aria-hidden="true">📍</span> Mano vieta
+        </button>
+        <form class="search-row" id="search-form" role="search" autocomplete="off">
+          <label class="visually-hidden" for="search-input">Adresas arba miestas</label>
+          <input type="search" id="search-input" class="input" placeholder="Adresas arba miestas…"
+                 enterkeyhint="search" maxlength="120" autocapitalize="words" spellcheck="false">
+          <button type="submit" class="btn btn-secondary" id="search-btn">Ieškoti</button>
+        </form>
+        <div class="chips chips-scroll" id="city-chips" aria-label="Greitieji miestai"></div>
+        <p class="loc-label" id="loc-label" aria-live="polite"></p>
+      </div>
+
+      <div class="filters">
+        <div class="seg" id="fuel-seg" role="radiogroup" aria-label="Kuro rūšis"></div>
+        <div class="filter-row">
+          <span class="filter-label" id="radius-label">Spindulys</span>
+          <div class="seg seg-sm" id="radius-seg" role="radiogroup" aria-labelledby="radius-label"></div>
+        </div>
+        <div class="seg seg-sm" id="sort-seg" role="radiogroup" aria-label="Rūšiavimas"></div>
+      </div>
+
+      <div class="list-summary" id="nearby-summary" aria-live="polite"></div>
+      <div class="list" id="nearby-list"></div>
+      <p class="source-note">Kainos: Lietuvos energetikos agentūra (be lojalumo nuolaidų) · Žemėlapis © OpenStreetMap</p>
+    </section>
+
+    <!-- ŽEMĖLAPIS -->
+    <section class="panel panel-map" id="panel-map" data-tab="map" aria-labelledby="tab-map" hidden>
+      <div class="map-wrap">
+        <div id="map" class="map" role="application" aria-label="Degalinių žemėlapis"></div>
+        <div class="map-top">
+          <div class="seg seg-map" id="map-fuel-seg" role="radiogroup" aria-label="Kuro rūšis žemėlapyje"></div>
+          <button type="button" class="btn btn-pill" id="btn-map-search-here" hidden>Ieškoti šioje vietoje</button>
+          <div class="map-hint" id="map-hint" role="status" aria-live="polite" hidden></div>
+        </div>
+        <button type="button" class="fab" id="btn-map-locate" aria-label="Mano vieta">
+          <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="currentColor" d="M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8zm8.9 3A9 9 0 0 0 13 3.1V1h-2v2.1A9 9 0 0 0 3.1 11H1v2h2.1a9 9 0 0 0 7.9 7.9V23h2v-2.1a9 9 0 0 0 7.9-7.9H23v-2h-2.1zM12 19a7 7 0 1 1 0-14 7 7 0 0 1 0 14z"/></svg>
+        </button>
+      </div>
+    </section>
+
+    <!-- PIGIAUSIA LT -->
+    <section class="panel" id="panel-cheapest" data-tab="cheapest" aria-labelledby="tab-cheapest" hidden>
+      <h2 class="panel-title">Pigiausia Lietuvoje · TOP 10</h2>
+      <div class="filters">
+        <div class="seg" id="cheap-fuel-seg" role="radiogroup" aria-label="Kuro rūšis"></div>
+        <div class="filter-row">
+          <label class="filter-label" for="city-select">Miestas</label>
+          <select id="city-select" class="input select"></select>
+        </div>
+        <div class="filter-row">
+          <span class="filter-label" id="age-label">Šviežumas</span>
+          <div class="seg seg-sm" id="age-seg" role="radiogroup" aria-labelledby="age-label"></div>
+        </div>
+      </div>
+      <div class="list-summary" id="cheapest-summary" aria-live="polite"></div>
+      <div class="list" id="cheapest-list"></div>
+      <p class="source-note">Kainos: Lietuvos energetikos agentūra (be lojalumo nuolaidų) · Žemėlapis © OpenStreetMap</p>
+    </section>
+
+    <!-- MANO DEGALINĖS -->
+    <section class="panel" id="panel-favorites" data-tab="favorites" aria-labelledby="tab-favorites" hidden>
+      <h2 class="panel-title">Mano degalinės</h2>
+      <div class="filters">
+        <div class="seg" id="fav-fuel-seg" role="radiogroup" aria-label="Kuro rūšis"></div>
+      </div>
+      <div class="list" id="favorites-list"></div>
+      <p class="source-note">Kainos: Lietuvos energetikos agentūra (be lojalumo nuolaidų) · Žemėlapis © OpenStreetMap</p>
+    </section>
+  </main>
+
+  <nav class="bottom-nav" aria-label="Pagrindinė navigacija">
+    <button type="button" class="nav-btn" id="tab-nearby" data-tab="nearby" aria-controls="panel-nearby" aria-current="page">
+      <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="currentColor" d="M12 2a7 7 0 0 0-7 7c0 5.2 7 13 7 13s7-7.8 7-13a7 7 0 0 0-7-7zm0 9.5a2.5 2.5 0 1 1 0-5 2.5 2.5 0 0 1 0 5z"/></svg>
+      <span>Artimiausios</span>
+    </button>
+    <button type="button" class="nav-btn" id="tab-map" data-tab="map" aria-controls="panel-map">
+      <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="currentColor" d="M15 4.5 9 2.4 3.6 4.3a1 1 0 0 0-.6.9v15.4a.5.5 0 0 0 .7.5L9 19.2l6 2.1 5.4-1.9a1 1 0 0 0 .6-.9V3.1a.5.5 0 0 0-.7-.5L15 4.5zM15 19l-6-2.1V5l6 2.1V19z"/></svg>
+      <span>Žemėlapis</span>
+    </button>
+    <button type="button" class="nav-btn" id="tab-cheapest" data-tab="cheapest" aria-controls="panel-cheapest">
+      <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="currentColor" d="M18 4V2H6v2H2v4a4 4 0 0 0 4 4h.3A6 6 0 0 0 11 15.9V19H7v2h10v-2h-4v-3.1a6 6 0 0 0 4.7-3.9h.3a4 4 0 0 0 4-4V4h-4zM4 8V6h2v4a2 2 0 0 1-2-2zm16 0a2 2 0 0 1-2 2V6h2v2z"/></svg>
+      <span>Pigiausia LT</span>
+    </button>
+    <button type="button" class="nav-btn" id="tab-favorites" data-tab="favorites" aria-controls="panel-favorites">
+      <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="currentColor" d="m12 17.3 6.2 3.7-1.6-7 5.4-4.7-7.1-.6L12 2 9.1 8.7 2 9.3l5.4 4.7-1.6 7z"/></svg>
+      <span>Mano degalinės</span>
+    </button>
+  </nav>
+
+  <!-- Apatinis lapas (detalus langas / nustatymai / žemėlapio santrauka) -->
+  <div class="sheet-backdrop" id="sheet-backdrop" hidden></div>
+  <div class="sheet" id="sheet" role="dialog" aria-modal="true" aria-labelledby="sheet-title" hidden>
+    <div class="sheet-grip" id="sheet-grip" aria-hidden="true"><span></span></div>
+    <button type="button" class="icon-btn sheet-close" id="sheet-close" aria-label="Uždaryti">
+      <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="currentColor" d="M19 6.4 17.6 5 12 10.6 6.4 5 5 6.4 10.6 12 5 17.6 6.4 19 12 13.4 17.6 19 19 17.6 13.4 12z"/></svg>
+    </button>
+    <div class="sheet-body" id="sheet-body"></div>
+  </div>
+
+  <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+
+  <noscript><p class="noscript">Programėlei reikia įjungto JavaScript.</p></noscript>
+
+  <script src="vendor/leaflet/leaflet.js"></script>
+  <script src="js/config.js"></script>
+  <script src="js/format.js"></script>
+  <script src="js/api.js"></script>
+  <script src="js/ui.js"></script>
+  <script src="js/map.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>

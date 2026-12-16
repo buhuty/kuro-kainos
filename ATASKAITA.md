@@ -52,3 +52,30 @@ Kritinių nerasta (SQL visur parametrizuotas, jokių DELETE, timeout'ai visur). 
 
 ### qa-security
 Kritinių nerasta (SQL parametrizuotas, CORS be `*`, path traversal neįmanomas, stack trace nenuteka). 5 vidutinės + 11 smulkių; pataisytos visos aktualios (šviežumo „ką tik“ klaida, rate-limiter apėjimas, geocode gijų užėmimas, neapsaugotas refresh, 500 be CORS, vidinių klaidų nutekėjimas per `/api/status`). Palikta sąmoningai: UA kontaktas (konfigūruojamas vėliau), reverse-proxy pastaba (README), XSS – perduota `mobile-ui` (tik `textContent`).
+
+---
+
+## 3 etapas: Mobilioji sąsaja ir žemėlapis ✅
+
+**Komanda:** `mobile-ui` → (`qa-security` ‖ `tester`) → `mobile-ui` (pataisymai) → CEO patikra.
+
+### Kas padaryta
+- `frontend/index.html`, `css/app.css`, `js/{config,api,format,ui,map,app}.js` – Vanilla JS be build žingsnio (paprasti `<script>`, globalus `window.KS`), Leaflet 1.9.4 **lokaliai** (`frontend/vendor/leaflet/`) – APK veikia be CDN.
+- 4 skirtukai apačioje (≥48×48 px): **Artimiausios** (GPS + adreso paieška + Vilnius/Kaunas/Klaipėda/Šiauliai/Panevėžys), **Žemėlapis** (kaina žymeklyje, spalva pagal šviežumą, pigiausia 👑, bottom sheet, „Mano vieta“, „Ieškoti šioje vietoje“), **Pigiausia LT** (TOP 10, miestų ir šviežumo filtrai), **Mano degalinės** (★, `localStorage`, tuščia būsena).
+- Detalus langas: 4 kuro rūšys su šviežumu/pokyčiu, 7/30 d. inline SVG grafikas („Kaupiama istorija“ jei trūksta duomenų), ★, dideli **Waze** / **Google Maps** mygtukai; uždaromas ✕, braukimu, Back mygtuku.
+- Tamsus/šviesus/auto režimas, nustatymai (⚙) su `API_BASE_URL` ir „Tikrinti ryšį“, offline talpykla su juosta „Rodomi išsaugoti duomenys (prieš X min.)“, CSP `<meta>`.
+
+### Savarankiški sprendimai
+1. **Kainos visada su 3 skaitmenimis** (`1,990 €`) – kaip LT degalinių švieslentėse; mišrus formatas (`1,99` šalia `1,999`) klaidino. Pokytis – 2 skaitmenys (`▼ -0,02 €`).
+2. **98 benzinas:** šaltinis (ENA) jo neteikia – rodoma „nėra duomenų“ + paaiškinimas ir greiti mygtukai „Rodyti 95 / D / LPG“, o ne tušti sąrašai.
+3. **Persidengiantys žymekliai** sutraukiami į spalvotą tašką (pilna kaina – pigiausioms/šviežiausioms), kitaip Vilniaus centre kainos neįskaitomos.
+4. **Adreso paieška tik per Enter/„Ieškoti“** – autocomplete pašalintas, nes Nominatim politika jį draudžia.
+5. Demo URL parametrai testams: `?lat=&lon=&label=`, `?city=Vilnius`, `?tab=`, `?fuel=`, `?theme=` (serverio adreso per URL keisti negalima – saugumas).
+6. Paruoštas apsaugotas Capacitor Back mygtuko klausytojas (lapas → skirtukas „Artimiausios“ → minimizuoti).
+
+### Testai
+- `pytest`: **336 passed** (įsk. 42 frontend statinius: `node --check`, jokių CDN, jokio `innerHTML`, URL šablonai; 26 JS formatavimo testai per Node).
+- UI E2E (headless Chrome per DevTools protokolą, be Playwright; 360×800 ir 412×915): **126/126 PASS** – visi skirtukai be JS klaidų, be horizontalaus scroll'o, jokių `null/undefined/NaN`, ★ išlieka, nustatymai išlieka perkrovus, offline režimas rodo talpyklą. Pirmas paleidimas rado realią klaidą (360 px nukerpami mygtukai) – pataisyta.
+
+### qa-security
+Kritinių nerasta: XSS neįmanomas (tik `textContent`/`createElement`, Leaflet gauna DOM elementus – patikrinta su `<img onerror>` pavadinimu), Waze/Maps URL tik iš skaičių, `javascript:` API adresas atmetamas, sugadintas `localStorage` nelaužia programos. Pataisyta: `dvh` fallback senesniam WebView, paspaudimo zonos iki 48 px, GPS pakartojimas su mažesniu tikslumu, klaidingas atstumas po „Ieškoti šioje vietoje“, ★ kontrastas, techninių klaidų tekstai. Perkelta į 4 etapą: mixed content (`https://localhost` → `http://LAN-IP`).
