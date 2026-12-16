@@ -5,7 +5,7 @@ Paleidimas:
 
 Aplinkos kintamieji:
     KURO_DB_PATH            – SQLite failas (numatyta backend/data/kuro_sargas.db)
-    DISABLE_SCHEDULER=1     – neišjungti fono planuoklio (testams)
+    DISABLE_SCHEDULER=1     – išjungia fono planuoklį (testams)
     KURO_SYNC_INTERVAL_H    – sinchronizavimo intervalas valandomis (numatyta 2)
     KURO_ADMIN_TOKEN        – jei nustatytas, POST /api/refresh reikalauja X-Admin-Token
     KURO_CORS_ORIGINS       – papildomi CORS origin'ai (kableliais)

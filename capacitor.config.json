@@ -1,0 +1,14 @@
+{
+  "appId": "lt.kurosargas.app",
+  "appName": "Kuro Sargas",
+  "webDir": "frontend",
+  "server": {
+    "androidScheme": "http",
+    "cleartext": true
+  },
+  "android": {
+    "allowMixedContent": false,
+    "captureInput": false
+  },
+  "plugins": {}
+}

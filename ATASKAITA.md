@@ -79,3 +79,54 @@ Kritinių nerasta (SQL parametrizuotas, CORS be `*`, path traversal neįmanomas,
 
 ### qa-security
 Kritinių nerasta: XSS neįmanomas (tik `textContent`/`createElement`, Leaflet gauna DOM elementus – patikrinta su `<img onerror>` pavadinimu), Waze/Maps URL tik iš skaičių, `javascript:` API adresas atmetamas, sugadintas `localStorage` nelaužia programos. Pataisyta: `dvh` fallback senesniam WebView, paspaudimo zonos iki 48 px, GPS pakartojimas su mažesniu tikslumu, klaidingas atstumas po „Ieškoti šioje vietoje“, ★ kontrastas, techninių klaidų tekstai. Perkelta į 4 etapą: mixed content (`https://localhost` → `http://LAN-IP`).
+
+---
+
+## 4 etapas: Android APK (Capacitor) ✅ – **pavyko A planas**
+
+**Komanda:** CEO (įrankių paruošimas lygiagrečiai su 2–3 etapais) → `mobile-ui` (Capacitor + build) → `qa-security` → CEO (pataisymai, perkūrimas, patikra).
+
+### Kas padaryta
+- **Įrankiai be `sudo`:** portable **OpenJDK 21** (Temurin 21.0.13.1) → `~/tools/jdk-21.0.13.1+2`; **Android Command-Line Tools** → `~/android-sdk` (`platform-tools`, `platforms;android-35`, `build-tools;35.0.0`). Android Studio ir emuliatorius nenaudoti.
+- `package.json` (Capacitor 7.6.11 + `@capacitor/app` Back mygtukui), `capacitor.config.json` (`webDir: frontend`, `androidScheme: http`, `cleartext: true`), `frontend/manifest.json` + ikonos (192/512/maskable, sugeneruotos `scripts/make_icons.py` be papildomų bibliotekų), Android launcher ikonos, `npx cap add android` + `npx cap sync android`.
+- **`dist/kuro-sargas-debug.apk`** – 3,9 MB, `lt.kurosargas.app` v0.4.0 (versionCode 4), minSdk 23 / targetSdk 35, leidimai tik `INTERNET` + vieta, `allowBackup=false`, pasirašytas debug raktu (`apksigner verify` – OK). SHA-256: `3af6d093d45f70e71516c43b28e2f7bbdb029135a6b57b7b6c483519a2ea596c`. Gradle build: `BUILD SUCCESSFUL` pirmu bandymu (~3 min., `-Xmx1536m`, `--no-daemon`, 2 workeriai – RAM neviršyta).
+- **B planas paruoštas vis tiek:** `.github/workflows/build-apk.yml` (Temurin 21, Node 20, setup-android, `npm ci`, `cap sync`, `assembleDebug`, APK patikra ir artifact). Visi Actions prisegti prie commit SHA, `permissions: contents: read`.
+- `README.md` – backend paleidimas, serverio adreso nustatymas programėlėje, APK diegimas, PWA variantas, APK surinkimas, testai.
+
+### Savarankiški sprendimai
+1. **Capacitor 7, ne 8/9:** naujesnės versijos reikalauja Node 22/24, o sistemoje Node 20 – nediegiau naujo Node.
+2. **`androidScheme: http` + cleartext** vietoj `allowMixedContent`: programėlė veikia iš `http://localhost` (saugus kontekstas – GPS veikia), todėl gali jungtis prie backend'o LAN'e (`http://192.168.x.x:8000`) be mixed content blokavimo. **Rizika (Direktoriui įvertinti):** viešame Wi-Fi srautas nešifruotas. Produkcijai rekomenduoju backend'ą per `https://` domeną ir cleartext leisti tik debug build'e.
+3. **GPS be papildomo plugino:** Capacitor 7 WebView pats prašo vietos leidimo. **Waze/Google Maps** nuorodos Android'e atidaromos per `Intent.ACTION_VIEW` – atsidaro įdiegta Waze/Maps programėlė.
+4. QA pataisymai, kuriuos atlikau pats: `allowBackup=false`, WebView derinimas paliktas tik debug build'ui, versijos suvienodintos į 0.4.0, GitHub Actions prisegti SHA.
+5. Įrankių `cmdline-tools/latest` struktūra sukurta išarchyvuojant tiesiai į reikiamą katalogą (be `mv`). Lieka nereikalingas pirminis `~/android-sdk/cmdline-tools/cmdline-tools/` (~170 MB) ir atsisiuntimai `~/tools/dl/` (~380 MB) – **netryniau** (draudimas `rm`); vartotojas gali ištrinti, jei nori.
+
+### Testai
+- `pytest`: **336 passed** (be tinklo); UI E2E **126/126 PASS** po Capacitor pakeitimų.
+- APK: `aapt2 dump badging` ir `apksigner verify` – OK; APK viduje yra visas `frontend/` (index.html, JS, Leaflet).
+- ⚠️ **Nepatikrinta realiame telefone** (emuliatorius draudžiamas, fizinio įrenginio nėra) – GPS leidimo dialogas ir Waze/Maps atidarymas nustatyti pagal Capacitor 7.6.11 kodą.
+
+### qa-security
+Kritinių/aukštų nerasta. Eksportuotas tik `MainActivity`, leidimai minimalūs, `debuggable` tik debug build'e, raktai/`local.properties`/build artefaktai neįtraukiami į git. Pataisyta: `allowBackup`, Actions SHA, WebView derinimas, versijos. Palikta sąmoningai: cleartext (žr. sprendimą 2), nenaudojamas FileProvider (Capacitor šablono dalis, neeksportuotas).
+
+---
+
+## Galutinė santrauka Direktoriui
+
+| Etapas | Commit | Testai | QA |
+|---|---|---|---|
+| 1. DB + surinkėjai | `1 etapas: DB ir Waze/OSM surinkejai` | 116 + 4 realūs | 17 radinių – pataisyta |
+| 2. FastAPI | `2 etapas: FastAPI ir sviezumo indikatoriai` | 293 + Nominatim realus | 16 radinių – aktualūs pataisyti |
+| 3. Mobilioji sąsaja | `3 etapas: Mobilioji sasaja ir zemelapis` | 336 + E2E 126/126 | ~20 radinių – pataisyta |
+| 4. Android APK | `4 etapas: Android APK ir galutine ataskaita` | 336 + E2E + APK patikra | 9 radiniai – svarbiausi pataisyti |
+
+### Svarbiausi nukrypimai nuo plano (prašau įvertinti)
+1. **Kainų šaltinis – ENA, ne Waze.** Waze API blokuoja automatines užklausas (HTTP 403); apsaugos sąmoningai neapeinamos. ENA – oficialus valstybinis šaltinis (~760 degalinių, 95/D/LPG), bet **be 98 benzino** ir be lojalumo nuolaidų; dalis įmonių kainas teikia kartą per darbo dieną. Waze adapteris paruoštas ir įjungiamas `KURO_PRICE_SOURCES=ena,waze`, jei kada atsirastų teisėta prieiga.
+2. **Sub-agentų lygiagretumas:** UZDUOTIS.md nurodė 1 agentą vienu metu, atnaujintas CLAUDE.md – 2–3. Kūrimo agentus leidau po vieną, o **skaitymo tipo `qa-security` kartu su `tester`** (po 2) – jie nekeičia tų pačių failų, RAM visada liko > 3,5 GB laisvos. Sunkus Gradle build'as vyko vienas.
+3. **Kainų formatas visada su 3 skaitmenimis** (`1,990 €`), ne `1,48 €`.
+4. Papildomai sukurta: `/api/cities`, `sync_log` lentelė, „Ieškoti šioje vietoje“ žemėlapyje, demo URL parametrai, Back mygtuko logika.
+
+### Ką verta daryti toliau
+- Išbandyti APK realiame telefone (GPS leidimas, Waze/Maps mygtukai, ryšys su backend per LAN).
+- Backend'ą perkelti į serverį su `https://` domenu, tada išjungti cleartext ir susiaurinti CSP.
+- Release APK su nuosavu pasirašymo raktu (ne debug).
+- Jei reikia 98 benzino kainų – ieškoti papildomo teisėto šaltinio (pvz. tinklų viešų kainų puslapių).

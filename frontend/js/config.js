@@ -31,8 +31,9 @@
 
   /**
    * Numatytasis API adresas: jei puslapis atidarytas per http(s) iš backend serverio,
-   * naudojamas tas pats origin. Capacitor (https://localhost be porto, capacitor://)
-   * ar file:// atveju – tuščias (vartotojas turi nurodyti serverį nustatymuose).
+   * naudojamas tas pats origin. Capacitor APK (http://localhost be porto – androidScheme
+   * „http“, žr. capacitor.config.json; taip pat https://localhost, capacitor://) ar file://
+   * atveju – tuščias (vartotojas turi nurodyti serverį nustatymuose).
    */
   function defaultApiBase() {
     const loc = window.location;
@@ -64,7 +65,7 @@
 
   KS.store = store;
   KS.config = {
-    VERSION: '0.3.0',
+    VERSION: '0.4.0',
     REQUEST_TIMEOUT_MS: 10000,
     GEO_TIMEOUT_MS: 10000,
     get apiBase() {

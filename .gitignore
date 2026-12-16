@@ -11,3 +11,15 @@ dist/
 *.db-shm
 .env
 .venv/
+# Android / Capacitor (generuojama per cap sync / Gradle)
+android/local.properties
+android/.idea/
+android/app/src/main/assets/public/
+android/app/src/main/assets/capacitor.config.json
+android/app/src/main/assets/capacitor.plugins.json
+android/app/src/main/res/xml/config.xml
+android/capacitor-cordova-android-plugins/build/
+android/app/release/
+*.aab
+*.keystore
+*.jks
