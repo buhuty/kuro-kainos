@@ -13,6 +13,6 @@
 6. `tester` – automatinių testų (pytest backend'ui, reali Waze/OSM užklausų patikra, UI ir API testai) kūrėjas ir vykdytojas.
 
 ## Griežtos taisyklės
-- **RAM taupymas (7.5 GB RAM):** Vykdyk sub-agentus **tik nuosekliai (po 1 vienu metu)**, niekada lygiagrečiai! Nenaudok sunkių bundler'ių ar Android emuliatorių.
+- **RAM taupymas (7.5 GB RAM):** Vykdyk sub-agentus **po 2–3 sub-agentus vienu metu**, kad darbas vyktų greičiau. Nenaudok sunkių bundler'ių ar Android emuliatorių.
 - **Savarankiškumas ir atskaitomybė:** Po kiekvieno etapo privalai įrašyti aiškią ataskaitą į `ATASKAITA.md` (kas padaryta, kokie savarankiški sprendimai priimti ir kokie testų rezultatai).
 - **Draudimai:** Jokio `rm`, `mv` ar `git reset --hard` be vartotojo leidimo.

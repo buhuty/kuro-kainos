@@ -1,0 +1,13 @@
+node_modules/
+__pycache__/
+.pytest_cache/
+android/app/build/
+android/build/
+android/.gradle/
+dist/
+*.apk
+*.db
+*.db-wal
+*.db-shm
+.env
+.venv/

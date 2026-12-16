@@ -1,0 +1,57 @@
+{
+  "_comment": "SINTETINIS testu pavyzdys (ne realus Waze atsakymas). Struktura atkuria Waze venue formas: prices sarasas su fuelType/price/lastUpdated (ms epoch), gasPrices zodynas, location {x,y}. Kainos ir ID isgalvoti - NIEKADA nenaudoti kaip realiu duomenu.",
+  "venues": [
+    {
+      "id": "176291234.1762978481.555001",
+      "name": "Circle K Ukmergės g.",
+      "brand": "Circle K",
+      "categories": ["GAS_STATION"],
+      "location": {"x": 25.2501, "y": 54.7201},
+      "address": {"street": "Ukmergės g.", "houseNumber": "240", "city": "Vilnius"},
+      "prices": [
+        {"fuelType": "gas_95", "price": 1.659, "currency": "EUR", "lastUpdated": 1765872000000},
+        {"fuelType": "gas_98", "price": 1.759, "currency": "EUR", "lastUpdated": 1765872000000},
+        {"fuelType": "diesel", "price": 1.989, "currency": "EUR", "lastUpdated": 1765875600000},
+        {"fuelType": "lpg", "price": 0.979, "currency": "EUR", "lastUpdated": 1765800000000},
+        {"fuelType": "adblue", "price": 0.899, "currency": "EUR", "lastUpdated": 1765872000000}
+      ]
+    },
+    {
+      "id": "176291234.1762978481.555002",
+      "name": "Viada",
+      "brand": "VIADA",
+      "categories": ["GAS_STATION", "CONVENIENCE_STORE"],
+      "latLng": {"lat": 54.6801, "lng": 25.3001},
+      "gasPrices": {
+        "95": {"price": 1.649, "lastUpdated": 1765868400000},
+        "diesel": {"price": 1.979, "lastUpdated": 1765868400000},
+        "autogas": {"price": "0.969", "lastUpdated": 1765868400000}
+      }
+    },
+    {
+      "id": "176291234.1762978481.555003",
+      "name": "Nepriklausoma degalinė",
+      "categories": ["GAS_STATION"],
+      "lat": 54.6505, "lon": 25.1502,
+      "lastUpdated": 1765700000000,
+      "prices": [
+        {"gasType": "Benzinas 95", "price": 1.599},
+        {"gasType": "Dyzelinas", "price": 0},
+        {"gasType": "Dyzelinas", "price": 12.5},
+        {"gasType": "CNG", "price": 1.2}
+      ]
+    },
+    {
+      "id": "176291234.1762978481.555004",
+      "name": "Maxima",
+      "categories": ["SUPERMARKET"],
+      "location": {"x": 25.28, "y": 54.69}
+    },
+    {
+      "id": "176291234.1762978481.555005",
+      "name": "Be koordinačių",
+      "categories": ["GAS_STATION"],
+      "prices": [{"fuelType": "gas_95", "price": 1.6, "lastUpdated": 1765872000000}]
+    }
+  ]
+}
