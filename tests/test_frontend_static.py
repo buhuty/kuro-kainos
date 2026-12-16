@@ -363,7 +363,7 @@ const bad = ['http://kuras.example.lt', 'http://8.8.8.8:8000', 'http://172.32.0.
 const res = {ok: ok.map((u) => c.normalizeApiBase(u).ok), bad: bad.map((u) => c.normalizeApiBase(u))};
 console.log(JSON.stringify(res));
 const pass = res.ok.every(Boolean) && res.bad.every((x) => !x.ok)
-  && /https:\\/\\//.test(c.normalizeApiBase('http://kuras.example.lt').error)
+  && c.normalizeApiBase('http://kuras.example.lt').ok === false
   && c.normalizeApiBase('http://127.0.0.1:8000/api').value === 'http://127.0.0.1:8000';
 process.exit(pass ? 0 : 1);
 """)
@@ -398,3 +398,78 @@ def test_pages_workflow_sed_strips_http_from_connect_src(tmp_path, html):
     csp = _csp(copy.read_text(encoding="utf-8"))
     assert "connect-src 'self' https:;" in csp, csp
     assert not re.search(r'connect-src[^;"]* http:[ ;"]', csp)
+
+
+# ---------------------------------------------- 8 etapas (v0.8.1): supaprastinti Nustatymai ir versijos
+FORBIDDEN_UI_TOKENS = ["data-input", "api-input", "Tailscale", "192.168.1.10", "Grįžti prie numatytojo"]
+
+
+@pytest.mark.parametrize("token", FORBIDDEN_UI_TOKENS)
+def test_frontend_js_has_no_manual_address_ui(token):
+    """Rankinio API/duomenų adreso įvedimo UI pašalintas – nei vienas frontend/js/*.js jo nebeturi."""
+    hits = [p.name for p in JS_FILES if token in p.read_text(encoding="utf-8")]
+    assert not hits, f"„{token}“ rasta: {hits}"
+
+
+def test_legacy_mode_helpers_removed():
+    """Pašalintos nebenaudojamos funkcijos ir raktai (modeLabel, setDataBase, setApiBase, savedDataBase, modeBox)."""
+    src = "\n".join(p.read_text(encoding="utf-8") for p in JS_FILES)
+    for name in ("modeLabel", "setDataBase", "setApiBase", "savedDataBase", "mode-box", "mode-where"):
+        assert name not in src, f"liko {name}"
+
+
+def _version_from_files():
+    import json
+    pkg = json.loads((ROOT / "package.json").read_text(encoding="utf-8"))["version"]
+    cfg = re.search(r"VERSION:\s*'([^']+)'", (JS_DIR / "config.js").read_text(encoding="utf-8")).group(1)
+    gradle = (ROOT / "android" / "app" / "build.gradle").read_text(encoding="utf-8")
+    vname = re.search(r'versionName\s+"([^"]+)"', gradle).group(1)
+    vcode = int(re.search(r"versionCode\s+(\d+)", gradle).group(1))
+    return pkg, cfg, vname, vcode
+
+
+def test_versions_are_in_sync_0_8_1():
+    pkg, cfg, vname, vcode = _version_from_files()
+    assert pkg == cfg == vname == "0.8.1", f"package.json={pkg} config.js={cfg} versionName={vname}"
+    assert vcode == 10, f"versionCode={vcode}"
+
+
+def test_about_line_shows_version_from_config():
+    """Nustatymų „Apie“ eilutė naudoja cfg.VERSION (ne įrašytą tekstą)."""
+    app = (JS_DIR / "app.js").read_text(encoding="utf-8")
+    assert "'Kuro Kainos ' + cfg.VERSION" in app
+
+
+def _run_resolve(last_mode: dict | None) -> dict:
+    """config.js resolveMode() offline (fetch visada atmeta), su įsilaužusiu ks.lastMode localStorage'e."""
+    import json as _json
+    cfg = (JS_DIR / "config.js").read_text(encoding="utf-8")
+    stored = {"ks.lastMode": _json.dumps(last_mode)} if last_mode is not None else {}
+    prelude = ("globalThis.window = {location: {protocol: 'http:', hostname: 'localhost', port: '', "
+               "origin: 'http://localhost', href: 'http://localhost/'}};\n"
+               f"const __store = {_json.dumps(stored)};\n"
+               "globalThis.localStorage = {getItem: (k) => (k in __store ? __store[k] : null), setItem() {}, removeItem() {}};\n"
+               "globalThis.fetch = () => Promise.reject(new TypeError('offline'));\n")
+    body = ("(async () => { const m = await window.KS.config.resolveMode(); "
+            "console.log(JSON.stringify({kind: m.kind, apiBase: m.apiBase, dataBase: m.dataBase})); })().catch((e) => { console.log('ERR ' + e); process.exit(2); });")
+    r = subprocess.run([NODE, "-e", prelude + cfg + "\n" + body], capture_output=True, text=True, timeout=30)
+    assert r.returncode == 0, r.stdout + r.stderr
+    return _json.loads(r.stdout.strip().splitlines()[-1])
+
+
+@needs_node
+@pytest.mark.parametrize("last", [
+    {"kind": "api", "apiBase": "https://evil.example", "dataBase": "", "source": "origin"},
+    {"kind": "static", "apiBase": "", "dataBase": "https://evil.example/data", "source": "user"},
+    {"kind": "static", "apiBase": "", "dataBase": "https://evil.example/data", "source": "local"},
+    {"kind": "static", "apiBase": "", "dataBase": "https://evil.example/data", "source": "build"},
+])
+def test_offline_untrusted_last_mode_not_used(last):
+    """Svetimas lastMode (ar source 'user') offline neturi būti naudojamas – režimas 'none'."""
+    res = _run_resolve(last)
+    assert res["kind"] == "none" and "evil" not in (res["apiBase"] + res["dataBase"]), res
+
+
+@needs_node
+def test_offline_last_mode_ignored_without_any_stored_mode():
+    assert _run_resolve(None)["kind"] == "none"

@@ -63,20 +63,20 @@
     } catch (e) {
       return { error: 'bad' };
     }
-    if (u.protocol !== 'http:' && u.protocol !== 'https:') return { error: 'Leidžiami tik http:// arba https:// adresai.' };
-    if (u.username || u.password) return { error: 'Adrese negali būti vartotojo vardo ar slaptažodžio.' };
-    if (u.search || u.hash) return { error: 'Adrese neturi būti „?“ ar „#“ dalies.' };
+    if (u.protocol !== 'http:' && u.protocol !== 'https:') return { error: 'Netinkamas adresas.' };
+    if (u.username || u.password) return { error: 'Netinkamas adresas.' };
+    if (u.search || u.hash) return { error: 'Netinkamas adresas.' };
     return { url: u };
   }
 
   /** FastAPI adreso validacija: tik http/https, be kredencialų, ? ir #; „…/api“ nukerpama. */
   function normalizeApiBase(input) {
     const r = parseUrl(input);
-    if (r.error === 'empty') return { ok: false, error: 'Įveskite serverio adresą, pvz. http://192.168.1.10:8000' };
-    if (r.error === 'bad') return { ok: false, error: 'Netinkamas adresas. Pavyzdys: http://192.168.1.10:8000' };
+    if (r.error === 'empty') return { ok: false, error: 'Netinkamas adresas.' };
+    if (r.error === 'bad') return { ok: false, error: 'Netinkamas adresas.' };
     if (r.error) return { ok: false, error: r.error };
     if (r.url.protocol === 'http:' && !isLocalHost(r.url.hostname)) {
-      return { ok: false, error: 'Viešam serveriui reikia https://. http:// leidžiamas tik vietiniam tinklui (192.168.x.x, 10.x.x.x, Tailscale 100.64.x.x, localhost, *.local).' };
+      return { ok: false, error: 'Netinkamas adresas.' };
     }
     let path = r.url.pathname.replace(/\/+$/, '');
     if (/\/api$/i.test(path)) path = path.slice(0, -4);
@@ -91,7 +91,7 @@
     if (!m) return /^f[cd][0-9a-f]{2}:/.test(h) || /^fe80:/.test(h); // IPv6 ULA / link-local
     const [a, b] = [Number(m[1]), Number(m[2])];
     return a === 127 || a === 10 || (a === 192 && b === 168) || (a === 172 && b >= 16 && b <= 31) ||
-      (a === 100 && b >= 64 && b <= 127) || (a === 169 && b === 254); // + Tailscale CGNAT
+      (a === 100 && b >= 64 && b <= 127) || (a === 169 && b === 254); // + CGNAT 100.64/10
   }
 
   /**
@@ -100,23 +100,16 @@
    */
   function normalizeDataBase(input) {
     const r = parseUrl(input);
-    if (r.error === 'empty') return { ok: false, error: 'Įveskite duomenų adresą, pvz. https://apps.gedmira.lt/kuro-kainos/data/' };
-    if (r.error === 'bad') return { ok: false, error: 'Netinkamas adresas. Pavyzdys: https://apps.gedmira.lt/kuro-kainos/data/' };
+    if (r.error === 'empty') return { ok: false, error: 'Netinkamas duomenų adresas.' };
+    if (r.error === 'bad') return { ok: false, error: 'Netinkamas duomenų adresas.' };
     if (r.error) return { ok: false, error: r.error };
     const u = r.url;
     if (u.protocol === 'http:' && !isLocalHost(u.hostname)) {
-      return { ok: false, error: 'Viešiems adresams reikia https://. http:// leidžiamas tik vietiniam tinklui (192.168.x.x, localhost).' };
+      return { ok: false, error: 'Netinkamas duomenų adresas.' };
     }
     let path = u.pathname.replace(/\/(latest|history|stats)\.json$/i, '/');
     if (!path.endsWith('/')) path += '/';
     return { ok: true, value: u.origin + path };
-  }
-
-  function savedValid(key, normalize) {
-    const saved = store.get(key, '');
-    if (typeof saved !== 'string' || !saved) return '';
-    const v = normalize(saved);
-    return v.ok ? v.value : '';
   }
 
   function buildDataUrl() {
@@ -152,17 +145,20 @@
   /* Dabartinis režimas: {kind: 'api'|'static'|'none', apiBase, dataBase, source} */
   let mode = { kind: 'none', apiBase: '', dataBase: '', source: 'none' };
 
+  /** Senų versijų rankiniu būdu įvesti adresai nebenaudojami – saugiai išvalome. */
+  function purgeLegacyKeys() {
+    ['apiBase', 'dataBase'].forEach((k) => { try { store.remove(k); } catch (e) { /* ignoruojam */ } });
+  }
+
   /**
-   * Režimo parinkimas:
-   *  a) vartotojo įvestas FastAPI adresas -> API;
-   *  b) puslapis atidarytas iš FastAPI (same-origin /api/status atsako) -> API;
-   *  c) statinis: vartotojo dataBase -> DEFAULT_DATA_URL (build_config.js) -> ./data/ (jei yra latest.json);
-   *  d) nieko -> 'none' (rodomi nustatymai). Be ryšio – paskutinis žinomas režimas.
+   * Režimo parinkimas (tik automatinis):
+   *  a) puslapis atidarytas iš FastAPI (same-origin /api/status atsako) -> API;
+   *  b) DEFAULT_DATA_URL (build_config.js) -> statinis;
+   *  c) ./data/latest.json -> statinis;
+   *  d) be ryšio – paskutinis žinomas (ne 'user') režimas; kitaip 'none'.
    */
   async function resolveMode() {
-    const userApi = savedValid('apiBase', normalizeApiBase);
-    if (userApi) return setMode({ kind: 'api', apiBase: userApi, dataBase: '', source: 'user' });
-
+    purgeLegacyKeys();
     const origin = defaultApiBase();
     let offline = false;
     if (origin) {
@@ -174,8 +170,6 @@
       }
       offline = !!r.network;
     }
-    const userData = savedValid('dataBase', normalizeDataBase);
-    if (userData) return setMode({ kind: 'static', apiBase: '', dataBase: userData, source: 'user' });
     const build = buildDataUrl();
     if (build) return setMode({ kind: 'static', apiBase: '', dataBase: build, source: 'build' });
     const local = localDataUrl();
@@ -187,13 +181,17 @@
     }
     const last = store.get('lastMode', null);
     if (offline && last && (last.kind === 'api' || last.kind === 'static')) {
+      const allowed = ['origin', 'build', 'local'].indexOf(last.source) !== -1;
       const lastOk = last.kind === 'api' ? normalizeApiBase(last.apiBase) : normalizeDataBase(last.dataBase);
-      if (lastOk.ok) {
+      const expected = last.kind === 'api' ? (last.source === 'origin' ? origin : '')
+        : last.source === 'build' ? build : last.source === 'local' ? local : '';
+      if (allowed && lastOk.ok && expected && lastOk.value === expected) {
         return setMode(last.kind === 'api'
-          ? { kind: 'api', apiBase: lastOk.value, dataBase: '', source: last.source || 'origin' }
-          : { kind: 'static', apiBase: '', dataBase: lastOk.value, source: last.source || 'local' }, false);
+          ? { kind: 'api', apiBase: lastOk.value, dataBase: '', source: last.source }
+          : { kind: 'static', apiBase: '', dataBase: lastOk.value, source: last.source }, false);
       }
     }
+    if (last) { try { store.remove('lastMode'); } catch (e) { /* ignoruojam */ } }
     return setMode({ kind: 'none', apiBase: '', dataBase: '', source: 'none' }, false);
   }
 
@@ -203,17 +201,10 @@
     return mode;
   }
 
-  function modeLabel(m) {
-    const x = m || mode;
-    if (x.kind === 'api') return x.source === 'user' ? 'Nuosavas serveris (FastAPI)' : 'Serveris (FastAPI, tas pats adresas)';
-    if (x.kind === 'static') return x.source === 'user' ? 'Statiniai HTTPS duomenys (nurodyti rankiniu būdu)' : 'Automatinis (HTTPS duomenys)';
-    return 'Nenustatyta';
-  }
-
   KS.store = store;
   KS.ApiError = ApiError;
   KS.config = {
-    VERSION: '0.8.0',
+    VERSION: '0.8.1',
     REQUEST_TIMEOUT_MS: 10000,
     GEO_TIMEOUT_MS: 10000,
     STATIC_REFRESH_MS: 30 * 60 * 1000,
@@ -221,16 +212,9 @@
     /** API adresas tik API režime (kitaip tuščias). */
     get apiBase() { return mode.kind === 'api' ? mode.apiBase : ''; },
     get dataBase() { return mode.kind === 'static' ? mode.dataBase : ''; },
-    get savedApiBase() { return savedValid('apiBase', normalizeApiBase); },
-    get savedDataBase() { return savedValid('dataBase', normalizeDataBase); },
     get buildDataUrl() { return buildDataUrl(); },
-    setApiBase(value) { store.set('apiBase', value); },
-    setDataBase(value) { store.set('dataBase', value); },
-    resetApiBase() { store.remove('apiBase'); },
-    resetDataBase() { store.remove('dataBase'); },
     resolveMode,
     setMode,
-    modeLabel,
     defaultApiBase,
     normalizeApiBase,
     normalizeDataBase,

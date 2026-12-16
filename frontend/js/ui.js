@@ -407,12 +407,17 @@
   function errorState(err, onRetry) {
     const isApi = err instanceof KS.ApiError;
     const msg = isApi && err.message ? err.message : 'Nenumatyta klaida. Bandykite dar kartą.';
-    const title = isApi && err.kind === 'config' ? 'Nenurodytas duomenų šaltinis' : 'Nepavyko įkelti duomenų';
+    const title = isApi && err.kind === 'config' ? 'Duomenys nepasiekiami' : 'Nepavyko įkelti duomenų';
     const actions = [];
-    if (onRetry) actions.push(el('button', { class: 'btn btn-primary', text: 'Bandyti dar kartą', attrs: { type: 'button' }, on: { click: onRetry } }));
-    if (err && (err.kind === 'config' || err.kind === 'network' || err.kind === 'parse' || err.kind === 'data' || err.status === 404)) {
-      actions.push(el('button', { class: 'btn btn-secondary', text: '⚙ Nustatymai', attrs: { type: 'button' }, on: { click: () => KS.app && KS.app.openSettings() } }));
-    }
+    const isCfg = isApi && err.kind === 'config';
+    const retry = isCfg && KS.app && KS.app.retryConnect ? KS.app.retryConnect : onRetry;
+    if (retry) actions.push(el('button', { class: 'btn btn-primary', text: 'Bandyti dar kartą', attrs: { type: 'button' }, on: { click: (ev) => {
+      const b = ev.currentTarget;
+      b.disabled = true;
+      let p;
+      try { p = retry(); } catch (e) { p = null; }
+      Promise.resolve(p).catch(() => {}).finally(() => { b.disabled = false; });
+    } } }));
     return stateBox('error', title, msg, actions);
   }
 

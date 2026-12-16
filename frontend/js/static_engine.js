@@ -122,10 +122,10 @@
   /* -------------------------------------------------------- Validacija */
   /** latest.json -> {ok, db, dropped, error}. Blogi įrašai praleidžiami. */
   function validateLatest(raw) {
-    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return { ok: false, error: 'Netinkamas duomenų failas.' };
-    if (raw.schema_version !== 1) return { ok: false, error: 'Nepalaikoma duomenų versija (schema_version).' };
-    if (!Array.isArray(raw.stations)) return { ok: false, error: 'Duomenų faile nėra degalinių sąrašo.' };
-    if (raw.stations.length > MAX_STATIONS) return { ok: false, error: 'Duomenų faile per daug degalinių.' };
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return { ok: false, error: 'Gauti duomenys netinkami. Bandykite dar kartą vėliau.' };
+    if (raw.schema_version !== 1) return { ok: false, error: 'Gauti duomenys netinkami. Bandykite dar kartą vėliau.' };
+    if (!Array.isArray(raw.stations)) return { ok: false, error: 'Gauti duomenys netinkami. Bandykite dar kartą vėliau.' };
+    if (raw.stations.length > MAX_STATIONS) return { ok: false, error: 'Gauti duomenys netinkami: per daug degalinių.' };
     const stations = [];
     const byId = new Map();
     const byKey = new Map();
@@ -166,7 +166,7 @@
       byId.set(id, st);
       if (key && !byKey.has(key)) byKey.set(key, st);
     });
-    if (!stations.length) return { ok: false, error: 'Duomenų faile nėra tinkamų degalinių.' };
+    if (!stations.length) return { ok: false, error: 'Gauti duomenys netinkami. Bandykite dar kartą vėliau.' };
     const cities = (Array.isArray(raw.cities) ? raw.cities : []).map((c) => {
       if (!c || typeof c !== 'object') return null;
       const name = str(c.name, 60);
@@ -202,10 +202,10 @@
   /** history.json -> {stations: {id: {fuel: [[ms, price], ...]}}}, blogi taškai praleidžiami. */
   function validateHistory(raw) {
     if (!raw || typeof raw !== 'object' || raw.schema_version !== 1 || !raw.stations || typeof raw.stations !== 'object') {
-      return { ok: false, error: 'Netinkamas istorijos failas.' };
+      return { ok: false, error: 'Gauti duomenys netinkami. Bandykite dar kartą vėliau.' };
     }
     const keys = Object.keys(raw.stations);
-    if (keys.length > MAX_STATIONS) return { ok: false, error: 'Istorijos faile per daug degalinių.' };
+    if (keys.length > MAX_STATIONS) return { ok: false, error: 'Gauti duomenys netinkami: per daug degalinių.' };
     const out = {};
     keys.forEach((sid) => {
       if (!/^\d{1,15}$/.test(sid)) return;
@@ -236,7 +236,7 @@
   /** stats.json -> {ok, stats: {fuels: {fuel: [...]}}}. Blogi įrašai praleidžiami. */
   function validateStats(raw) {
     if (!raw || typeof raw !== 'object' || raw.schema_version !== 1 || !raw.fuels || typeof raw.fuels !== 'object') {
-      return { ok: false, error: 'Netinkamas statistikos failas.' };
+      return { ok: false, error: 'Gauti duomenys netinkami. Bandykite dar kartą vėliau.' };
     }
     const fuels = {};
     const today = localDateStr(Date.now());
@@ -696,10 +696,10 @@
    * netinkamas (kviečiantysis naudoja talpyklą).
    */
   function validateEv(raw) {
-    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return { ok: false, error: 'Netinkamas EV duomenų failas.' };
-    if (raw.schema_version !== 1) return { ok: false, error: 'Nepalaikoma EV duomenų versija (schema_version).' };
-    if (!Array.isArray(raw.stations)) return { ok: false, error: 'EV faile nėra stotelių sąrašo.' };
-    if (raw.stations.length > MAX_EV_STATIONS) return { ok: false, error: 'EV faile per daug stotelių.' };
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return { ok: false, error: 'Gauti duomenys netinkami. Bandykite dar kartą vėliau.' };
+    if (raw.schema_version !== 1) return { ok: false, error: 'Gauti duomenys netinkami. Bandykite dar kartą vėliau.' };
+    if (!Array.isArray(raw.stations)) return { ok: false, error: 'Gauti duomenys netinkami. Bandykite dar kartą vėliau.' };
+    if (raw.stations.length > MAX_EV_STATIONS) return { ok: false, error: 'Gauti duomenys netinkami: per daug stotelių.' };
     const stations = [];
     const byKey = new Map();
     let dropped = 0;
@@ -709,8 +709,8 @@
       stations.push(c);
       byKey.set(c.k, c);
     });
-    if (dropped > raw.stations.length * EV_BAD_RATIO) return { ok: false, error: 'EV duomenų failas sugadintas (per daug netinkamų įrašų).', dropped };
-    if (!stations.length) return { ok: false, error: 'EV faile nėra tinkamų stotelių.', dropped };
+    if (dropped > raw.stations.length * EV_BAD_RATIO) return { ok: false, error: 'Gauti duomenys netinkami. Bandykite dar kartą vėliau.', dropped };
+    if (!stations.length) return { ok: false, error: 'Gauti duomenys netinkami. Bandykite dar kartą vėliau.', dropped };
     const gen = evParseIso(raw.generated_at);
     const syn = evParseIso(raw.ev_synced_at);
     const db = {
@@ -742,7 +742,7 @@
   /** ev_stats.json -> {ok, stats: {classes: {ALL|AC|DC|HPC: [taškas §8]}}}. Blogi taškai praleidžiami. */
   function validateEvStats(raw) {
     if (!raw || typeof raw !== 'object' || raw.schema_version !== 1 || !raw.classes || typeof raw.classes !== 'object') {
-      return { ok: false, error: 'Netinkamas EV statistikos failas.' };
+      return { ok: false, error: 'Gauti duomenys netinkami. Bandykite dar kartą vėliau.' };
     }
     const today = localDateStr(Date.now());
     const classes = {};
@@ -1088,10 +1088,10 @@
       try {
         resp = await fetch(url, { cache: 'no-cache', credentials: 'omit', signal: ctrl.signal, referrerPolicy: 'no-referrer' });
       } catch (e) {
-        if (e && e.name === 'AbortError') throw ApiErr('Duomenų serveris neatsako per ' + Math.round(timeoutMs / 1000) + ' s.', 'timeout');
+        if (e && e.name === 'AbortError') throw ApiErr('Duomenys laikinai nepasiekiami. Bandykite dar kartą vėliau.', 'timeout');
         throw ApiErr('Nepavyko parsisiųsti duomenų. Patikrinkite interneto ryšį.', 'network');
       }
-      if (!resp.ok) throw ApiErr('Duomenų failas nepasiekiamas (' + resp.status + '). Patikrinkite duomenų adresą nustatymuose (⚙).', 'http', resp.status);
+      if (!resp.ok) throw ApiErr('Duomenys laikinai nepasiekiami. Bandykite dar kartą vėliau.', 'http', resp.status);
       return await readLimited(resp, maxBytes || MAX_LATEST_BYTES);
     } finally {
       clearTimeout(timer);
@@ -1216,14 +1216,6 @@
       }).finally(() => { state.statsInflight = null; });
     }
     return state.statsInflight;
-  }
-
-  /** Nustatymų „Tikrinti“: parsiunčia ir validuoja latest.json nurodytu adresu. */
-  async function check(base) {
-    const raw = await fetchJson(base + 'latest.json', (KS.config && KS.config.REQUEST_TIMEOUT_MS) || 10000, MAX_LATEST_BYTES);
-    const v = validateLatest(raw);
-    if (!v.ok) throw ApiErr(v.error, 'data');
-    return { stations: v.db.stations.length, generatedAt: v.db.generated_at, lastSync: v.db.last_successful_sync || v.db.generated_at, syncOk: v.db.sync_ok, dropped: v.dropped };
   }
 
   async function photon(q) {
@@ -1398,7 +1390,7 @@
     validateEv, validateEvStats, serializeEv, evNearby, evCheapest, evStation, evBatch, evDailyStats,
     LIMITS: { MAX_LATEST_BYTES, MAX_HISTORY_BYTES, MAX_STATS_BYTES, MAX_PHOTON_BYTES, MAX_STATIONS, MAX_SERIES_POINTS, MAX_EV_BYTES, MAX_EV_STATS_BYTES, MAX_EV_STATIONS },
     // įkėlimas
-    getDb, getHistory, getStats, check, photon, status,
+    getDb, getHistory, getStats, photon, status,
     getEvDb, getEvStats, evStatus,
     get evDb() { return evState.db; },
     get db() { return state.db; },

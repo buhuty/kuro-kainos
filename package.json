@@ -1,6 +1,6 @@
 {
   "name": "kuro-sargas",
-  "version": "0.8.0",
+  "version": "0.8.1",
   "private": true,
   "description": "Kuro Kainos – pigiausi degalai ir EV įkrovimas šalia jūsų (Capacitor Android apvalkalas frontend/ katalogui)",
   "scripts": {

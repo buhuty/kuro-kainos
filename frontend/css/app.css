@@ -191,16 +191,6 @@ h1, h2, h3, p { margin: 0; }
 .suggest-label { font-weight: 700; overflow-wrap: anywhere; min-width: 0; }
 .suggest-sub { flex: none; color: var(--muted); font-size: .82rem; }
 
-/* Režimo indikatorius nustatymuose */
-.mode-box {
-  display: grid; gap: 2px; margin-bottom: 14px; padding: 10px 12px;
-  border-radius: 12px; background: var(--primary-soft); color: var(--text); font-size: .92rem;
-}
-.mode-box.none { background: var(--stale-bg); color: var(--stale-fg); }
-.mode-label { color: var(--muted); font-size: .82rem; }
-.mode-box.none .mode-label { color: inherit; }
-.mode-where { color: var(--muted); font-size: .82rem; overflow-wrap: anywhere; }
-.settings-form + .settings-form { margin-top: 14px; }
 .link-btn {
   border: 0; background: none; padding: 8px 4px; min-height: 48px;
   color: var(--primary); font-weight: 700; text-decoration: underline;
@@ -666,15 +656,7 @@ h1, h2, h3, p { margin: 0; }
 .stats-note { font-size: .83rem; color: var(--muted); text-align: center; }
 
 /* ---------------------------------------------------------- Nustatymai */
-.settings-form { display: grid; gap: 8px; }
-.field-label { font-weight: 700; }
 .field-help { color: var(--muted); font-size: .88rem; }
-.field-help code { background: var(--surface-2); padding: 1px 5px; border-radius: 5px; color: var(--text); }
-.settings-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 4px; }
-.settings-result { font-size: .92rem; font-weight: 600; min-height: 1.2em; overflow-wrap: anywhere; }
-.settings-result.ok { color: var(--down); }
-.settings-result.err { color: var(--up); }
-.settings > .link-btn { display: block; margin-top: 4px; }
 
 /* -------------------------------------------------------------- Toast */
 .toast {

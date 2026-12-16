@@ -45,7 +45,7 @@ import websockets
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import e2e_ui as base_e2e  # noqa: E402  – pernaudojamos CDP pagalbinės funkcijos
 from e2e_ui import (  # noqa: E402
-    JS_SHEET_FUELS, JS_TAB_STATE, RESULTS, STATS_PAST_DAYS, Tab, check, check_layout, prepare_db_copy,
+    JS_SHEET_FUELS, JS_TAB_STATE, RESULTS, STATS_PAST_DAYS, Tab, check, check_layout, check_settings, prepare_db_copy,
     report, scenario_98_and_stats, sheet_fuels_ok, tab_ready, wait_http,
 )
 
@@ -206,7 +206,7 @@ async def scenario_viewport(browser_port: int, base: str, w: int, h: int, latest
         # ---- 1. automatinis režimas
         await t.goto(f"{base}/?{VILNIUS}&tab=nearby&theme=light")
         st = await tab_ready(t, "nearby")
-        mode = await t.js("({kind: KS.config.mode.kind, source: KS.config.mode.source, dataBase: KS.config.mode.dataBase, label: KS.config.modeLabel()})")
+        mode = await t.js("({kind: KS.config.mode.kind, source: KS.config.mode.source, dataBase: KS.config.mode.dataBase, apiBase: KS.config.apiBase})")
         check(f"[{vp}] automatiškai parinktas statinis režimas (./data/)",
               mode["kind"] == "static" and mode["source"] == "local" and mode["dataBase"] == base + "/data/", f"{mode}")
         check(f"[{vp}] Artimiausios: rodomos kortelės", st["cards"] > 0, f"{st}")
@@ -357,15 +357,8 @@ async def scenario_viewport(browser_port: int, base: str, w: int, h: int, latest
         no_errors(t, f"[{vp}] Photon paieška")
         await check_layout(t, f"[{vp}] po Photon paieškos")
 
-        # ---- 6. nustatymų režimo indikatorius
-        await click(t, "#btn-settings")
-        await t.wait_for("!document.getElementById('sheet').hidden && !!document.querySelector('#sheet-body .mode-box')", 5)
-        mb = await t.js("""({ label: (document.querySelector('#sheet-body .mode-box strong') || {}).textContent,
-                              cls: document.querySelector('#sheet-body .mode-box').className,
-                              where: [...document.querySelectorAll('#sheet-body .mode-box .mode-where')].map((e) => e.textContent) })""")
-        check(f"[{vp}] nustatymai: „Automatinis (HTTPS duomenys)“", mb["label"] == "Automatinis (HTTPS duomenys)" and "static" in mb["cls"], f"{mb}")
-        check(f"[{vp}] nustatymai: rodomas duomenų adresas ir degalinių skaičius",
-              any(x == base + "/data/" for x in mb["where"]) and any("degalin" in x for x in mb["where"]), f"{mb}")
+        # ---- 6. nustatymai (v0.8.1): be adreso laukų, Spalvų režimas pirmas, 98, duomenų eilutė, „Išvalyti“
+        await check_settings(t, f"[{vp}][statinis]")
         no_errors(t, f"[{vp}] nustatymai")
         await check_layout(t, f"[{vp}] nustatymai", nav=False)
         await click(t, "#sheet-close")
@@ -596,7 +589,7 @@ async def scenario_corrupt(browser_port: int, base: str, latest: dict):
                              toast: document.getElementById('toast').textContent,
                              st: KS.staticEngine.status() })""")
         check(f"{label} seni duomenys lieka, rodomas įspėjimas",
-              s["cards"] == good and good > 0 and "Nepalaikoma" in (s["st"]["error"] or "") and "Nepavyko" in s["toast"], f"good={good} {s}")
+              s["cards"] == good and good > 0 and "netinkami" in (s["st"]["error"] or "") and "Nepavyko" in s["toast"], f"good={good} {s}")
         cache = await t.js("JSON.parse(localStorage.getItem('ks.static.latest')).data.schema_version")
         check(f"{label} talpykla neperrašyta blogais duomenimis", cache == 1, f"{cache}")
         no_errors(t, f"{label} programa nelūžta", only_exc=True)
@@ -605,7 +598,75 @@ async def scenario_corrupt(browser_port: int, base: str, latest: dict):
         await close_tab(browser_port, t, target)
 
 
-async def run_all(base: str, chrome: str, browser_port: int, profile: str, latest: dict, stats_doc: dict):
+# ----------------------------------------------- 8 etapas: saugojimo apsauga ir klaidos būsena
+async def scenario_storage_guard(browser_port: int, base: str):
+    print("\n=== Saugojimo apsauga: įsilaužę ks.apiBase / ks.dataBase / lastMode ===")
+    t, target = await open_tab(browser_port)
+    try:
+        await t.goto(base + "/")
+        await t.js("localStorage.clear(); KS.store.set('apiBase', 'http://evil.example'); KS.store.set('dataBase', 'https://evil.example/data'); true")
+        await t.goto(f"{base}/?{VILNIUS}&tab=nearby")
+        await tab_ready(t, "nearby")
+        m = await t.js("({kind: KS.config.mode.kind, source: KS.config.mode.source, dataBase: KS.config.mode.dataBase, apiBase: KS.config.apiBase})")
+        keys = await t.js("({ a: localStorage.getItem('ks.apiBase'), d: localStorage.getItem('ks.dataBase') })")
+        check("[apsauga] ks.apiBase/ks.dataBase=evil → režimas vis tiek static/local su numatytuoju dataBase",
+              m["kind"] == "static" and m["source"] == "local" and m["dataBase"] == base + "/data/" and m["apiBase"] == "", f"{m}")
+        check("[apsauga] ks.apiBase ir ks.dataBase raktai išvalyti (purgeLegacyKeys)", keys["a"] is None and keys["d"] is None, f"{keys}")
+        check("[apsauga] nė viena užklausa nenukreipiama į evil.example", not any("evil.example" in u for u in t.requests),
+              f"{[u for u in t.requests if 'evil' in u][:3]}")
+        t.take_errors()
+
+        # lastMode su svetimu adresu – offline neturi būti naudojamas (source 'origin', 'user', 'local')
+        for last in ({"kind": "api", "apiBase": "https://evil.example", "dataBase": "", "source": "origin"},
+                     {"kind": "static", "apiBase": "", "dataBase": "https://evil.example/data", "source": "user"},
+                     {"kind": "static", "apiBase": "", "dataBase": "https://evil.example/data", "source": "local"}):
+            await t.js(f"KS.store.set('lastMode', {json.dumps(last)}); true")
+            await t.call("Network.emulateNetworkConditions", {"offline": True, "latency": 0, "downloadThroughput": -1, "uploadThroughput": -1})
+            try:
+                r = await t.js("(async () => { const m = await KS.config.resolveMode(); return { kind: m.kind, apiBase: m.apiBase, dataBase: m.dataBase }; })()")
+            finally:
+                await t.call("Network.emulateNetworkConditions", {"offline": False, "latency": 0, "downloadThroughput": -1, "uploadThroughput": -1})
+            check(f"[apsauga] offline lastMode {last['source']}/{last['kind']} evil – nenaudojamas",
+                  r["kind"] == "none" and "evil" not in (r["apiBase"] + r["dataBase"]), f"lastMode={last} → {r}")
+        await t.js("KS.store.remove('lastMode'); localStorage.clear(); true")
+        no_errors(t, "[apsauga]", ignore_network=True)
+    finally:
+        await close_tab(browser_port, t, target)
+
+
+async def scenario_no_source(browser_port: int, base_nodata: str):
+    """Statinis serveris BE data/: nėra šaltinio -> klaidos būsena, nustatymai neatsidaro automatiškai."""
+    print("\n=== Nėra duomenų šaltinio (serveris be data/) ===")
+    t, target = await open_tab(browser_port)
+    try:
+        await t.goto(base_nodata + "/")
+        await t.js("localStorage.clear(); true")
+        t.take_errors()
+        await t.goto(f"{base_nodata}/?{VILNIUS}&tab=nearby")
+        await t.wait_for("!!document.querySelector('.state-box.error')", 15)
+        await asyncio.sleep(1.0)
+        st = await t.js("""({
+            sheetHidden: document.getElementById('sheet').hidden,
+            mode: KS.config.mode.kind,
+            text: (document.querySelector('.state-box.error .state-text') || {}).textContent,
+            btns: [...document.querySelectorAll('.state-box.error button')].map((b) => b.textContent.trim()),
+        })""")
+        check("[nėra šaltinio] mode.kind = none ir nustatymai NEatsidaro automatiškai", st["mode"] == "none" and st["sheetHidden"], f"{st}")
+        check("[nėra šaltinio] klaidos būsena su tekstu „Duomenys laikinai nepasiekiami…“",
+              st["text"] == "Duomenys laikinai nepasiekiami. Patikrinkite interneto ryšį ir bandykite dar kartą.", f"{st}")
+        check("[nėra šaltinio] klaidos būsenos mygtukai: tik „Bandyti dar kartą“ (be „⚙ Nustatymai“)",
+              st["btns"] == ["Bandyti dar kartą"], f"{st}")
+        await t.js("document.querySelector('.state-box.error button').click(); true")
+        await asyncio.sleep(1.5)
+        st2 = await t.js("({ err: !!document.querySelector('.state-box.error'), hidden: document.getElementById('sheet').hidden, mode: KS.config.mode.kind })")
+        check("[nėra šaltinio] „Bandyti dar kartą“ – klaida lieka, nustatymai neatsidaro", st2["err"] and st2["hidden"] and st2["mode"] == "none", f"{st2}")
+        exc = [e for e in t.take_errors() if e.startswith("EXC")]
+        check("[nėra šaltinio] be neapdorotų JS išimčių", not exc, "; ".join(exc[:3]))
+    finally:
+        await close_tab(browser_port, t, target)
+
+
+async def run_all(base: str, chrome: str, browser_port: int, profile: str, latest: dict, stats_doc: dict, base_nodata: str):
     proc = subprocess.Popen([chrome, "--headless=new", "--disable-gpu", "--no-first-run",
                              "--no-default-browser-check", "--hide-scrollbars", "--mute-audio",
                              "--disable-extensions", "--disable-background-networking",
@@ -623,6 +684,12 @@ async def run_all(base: str, chrome: str, browser_port: int, profile: str, lates
                 await scenario_98_stats_static(browser_port, base, w, h, stats_doc)
             except Exception as exc:  # noqa: BLE001
                 check(f"[{w}x{h}] 98/statistikos (statinis) scenarijus baigtas be išimčių", False, f"{type(exc).__name__}: {exc}")
+        for name, fn, args in (("apsauga", scenario_storage_guard, (browser_port, base)),
+                               ("nėra šaltinio", scenario_no_source, (browser_port, base_nodata))):
+            try:
+                await fn(*args)
+            except Exception as exc:  # noqa: BLE001
+                check(f"[{name}] scenarijus baigtas be išimčių", False, f"{type(exc).__name__}: {exc}")
         try:
             await scenario_stats_missing(browser_port, base)
         except Exception as exc:  # noqa: BLE001
@@ -685,15 +752,24 @@ def main() -> int:
                                    "--directory", str(site)],
                                   stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
     base = f"http://127.0.0.1:{args.port}"
+    # Antras statinis serveris be data/ (nėra duomenų šaltinio scenarijui)
+    site_nodata = os.path.join(work, "site_nodata")
+    shutil.copytree(ROOT / "frontend", site_nodata, ignore=shutil.ignore_patterns("data"))
+    base_nodata = f"http://127.0.0.1:{args.port + 1}"
+    with open(os.path.join(work, "http_nodata.log"), "w") as log2:
+        server2 = subprocess.Popen([sys.executable, "-m", "http.server", str(args.port + 1), "--bind", "127.0.0.1",
+                                    "--directory", site_nodata], stdout=log2, stderr=subprocess.STDOUT, start_new_session=True)
     try:
         wait_http(base + "/data/latest.json", 20)
-        asyncio.run(run_all(base, chrome, args.chrome_port, os.path.join(work, "chrome-profile"), latest, stats_doc))
+        wait_http(base_nodata + "/index.html", 20)
+        asyncio.run(run_all(base, chrome, args.chrome_port, os.path.join(work, "chrome-profile"), latest, stats_doc, base_nodata))
     finally:
-        server.terminate()
-        try:
-            server.wait(timeout=10)
-        except subprocess.TimeoutExpired:
-            os.killpg(server.pid, signal.SIGKILL)
+        for srv in (server, server2):
+            srv.terminate()
+            try:
+                srv.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                os.killpg(srv.pid, signal.SIGKILL)
 
     return report(f"http log: {log_path}", "E2E (statinis)")
 

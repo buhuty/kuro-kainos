@@ -50,7 +50,7 @@
         if (e && e.name === 'AbortError') {
           throw new ApiError('Serveris neatsako per ' + Math.round(timeoutMs / 1000) + ' s. Patikrinkite ryšį ir bandykite dar kartą.', { kind: 'timeout' });
         }
-        throw new ApiError('Nepavyko prisijungti prie serverio. Patikrinkite interneto ryšį arba serverio adresą nustatymuose (⚙).', { kind: 'network' });
+        throw new ApiError('Nepavyko prisijungti. Patikrinkite interneto ryšį ir bandykite dar kartą.', { kind: 'network' });
       }
       let body = null;
       try {
@@ -59,8 +59,8 @@
         body = null;
       }
       if (!resp.ok) {
-        let msg = body && typeof body.detail === 'string' ? body.detail : 'Serverio klaida (' + resp.status + ').';
-        if (resp.status === 404 && !(body && typeof body.detail === 'string')) msg = 'Nerasta (404). Ar teisingas serverio adresas?';
+        let msg = body && typeof body.detail === 'string' ? body.detail.slice(0, 200) : 'Serverio klaida (' + resp.status + ').';
+        if (resp.status === 404 && !(body && typeof body.detail === 'string')) msg = 'Duomenys nerasti (404). Bandykite dar kartą vėliau.';
         throw new ApiError(msg, {
           kind: 'http',
           status: resp.status,
@@ -68,7 +68,7 @@
         });
       }
       if (!body || typeof body !== 'object') {
-        throw new ApiError('Serveris grąžino netinkamą atsakymą. Ar tai tikrai Kuro Kainos serveris?', { kind: 'parse' });
+        throw new ApiError('Gauti netinkami duomenys. Bandykite dar kartą vėliau.', { kind: 'parse' });
       }
       return body;
     } finally {
@@ -105,7 +105,7 @@
     const key = opts.cacheKey || buildUrl('', path, params);
     const useCache = opts.cache !== false;
     if (!base) {
-      const err = new ApiError('Nenurodytas serverio adresas. Atidarykite nustatymus (⚙) ir įveskite backend adresą.', { kind: 'config' });
+      const err = new ApiError('Duomenys laikinai nepasiekiami. Patikrinkite interneto ryšį ir bandykite dar kartą.', { kind: 'config' });
       const hit = useCache ? cacheRead(key) : null;
       if (hit) {
         emit('ks:cached', { cachedAt: hit.t, reason: err.message });
@@ -131,18 +131,13 @@
     }
   }
 
-  /** Ryšio patikra nustatymuose su konkrečiu (dar neišsaugotu) adresu. */
-  function checkStatus(base) {
-    return fetchJson(buildUrl(base, '/api/status'), KS.config.REQUEST_TIMEOUT_MS);
-  }
-
   /* ------------------------------------------------ Statinis režimas */
   function eng() {
     return KS.staticEngine;
   }
 
   function noConfig() {
-    return new ApiError('Nenurodytas duomenų šaltinis. Atidarykite nustatymus (⚙) ir įveskite duomenų (HTTPS) arba serverio adresą.', { kind: 'config' });
+    return new ApiError('Duomenys laikinai nepasiekiami. Patikrinkite interneto ryšį ir bandykite dar kartą.', { kind: 'config' });
   }
 
   async function staticCall(fn) {
@@ -178,7 +173,6 @@
 
   KS.api = {
     get,
-    checkStatus,
     get mode() { return KS.config.mode.kind; },
     nearby: (p) => (isStatic()
       ? staticCall((db, now) => eng().nearby(db, p, now))
@@ -232,7 +226,6 @@
       return eng().status();
     },
     dataStatus: () => (isStatic() ? eng().status() : null),
-    checkData: (base) => eng().check(base),
 
     /* ---- EV (⚡ režimas): tos pačios formos atsakymai abiem režimais ---- */
     evNearby: (p) => (isStatic()

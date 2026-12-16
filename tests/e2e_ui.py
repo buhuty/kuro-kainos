@@ -26,6 +26,7 @@ import argparse
 import asyncio
 import json
 import os
+import re
 import shutil
 import signal
 import subprocess
@@ -709,6 +710,118 @@ async def scenario_viewport(browser_port: int, base: str, w: int, h: int):
             pass
 
 
+# ------------------------------------------- 8 etapas (v0.8.1): supaprastinti Nustatymai
+SETTINGS_FORBIDDEN_TEXT = ["apps.gedmira.lt", "http", "FastAPI", "Tailscale", "latest.json", "HTTPS"]
+
+
+async def check_settings(t: Tab, label: str) -> None:
+    """Nustatymų langas (v0.8.1): be adreso laukų ir techninių tekstų, Spalvų režimas – pirmas blokas,
+    veikia spalvų režimas, 98 perjungiklis, duomenų eilutė su degalinių skaičiumi, „Išvalyti“.
+    Sheet lieka atidarytas – kvietėjas uždaro."""
+    await t.js("document.getElementById('btn-settings').click(); true")
+    await t.wait_for("!document.getElementById('sheet').hidden && !!document.querySelector('#sheet-body .settings')", 8)
+    # API režime eilutė užpildoma asinchroniškai iš /api/status
+    await t.wait_for("(() => { const d = document.querySelector('#sheet-body .settings-data'); "
+                     "return !!d && !/neįkelti/.test(d.textContent); })()", 8)
+    info = await t.js("""(async () => {
+        const body = document.getElementById('sheet-body');
+        const txt = body.innerText;
+        const firstH3 = body.querySelector('.settings > h3.section-title');
+        const theme = body.querySelector('.settings > .seg[aria-label="Spalvų režimas"]');
+        let ds = KS.api.dataStatus();
+        if (!ds && KS.config.mode.kind === 'api') {
+            const st = await (await fetch('/api/status')).json();
+            ds = { loaded: true, stations: st.stations };
+        }
+        const dl = body.querySelector('.settings p.field-help.settings-data');
+        const about = body.querySelector('.settings p.source-note.settings-about');
+        return {
+            inputs: body.querySelectorAll('#data-input, #api-input, input[type=url], input[type=text]').length,
+            forbidden: ['apps.gedmira.lt', 'http', 'FastAPI', 'Tailscale', 'latest.json', 'HTTPS'].filter((x) => txt.includes(x)),
+            firstTitle: firstH3 ? firstH3.textContent : '',
+            themeFirst: !!theme && !!firstH3 && firstH3.nextElementSibling === theme,
+            themeBtns: theme ? [...theme.querySelectorAll('.seg-btn')].map((b) => b.textContent) : [],
+            seg98: !!body.querySelector('.settings .seg.seg-sm[aria-label="98 benzino rodymas"]'),
+            dataLine: dl ? dl.textContent : null,
+            dataN: ds && ds.loaded ? ds.stations : null,
+            about: about ? about.textContent : null,
+            clear: [...body.querySelectorAll('.settings button')].some((b) => b.textContent.trim() === 'Išvalyti išsaugotus duomenis'),
+            ev: !!body.querySelector('.settings .source-note.ev-source-settings'),
+        };
+    })()""")
+    check(f"{label} nustatymai: NĖRA #data-input / #api-input ir adresų laukų", info["inputs"] == 0, f"{info}")
+    check(f"{label} nustatymų tekste nėra techninių terminų (apps.gedmira.lt, http, FastAPI, Tailscale, latest.json, HTTPS)",
+          not info["forbidden"], f"{info['forbidden']}")
+    check(f"{label} nustatymai: pirmas blokas – „Spalvų režimas“ (Auto / Šviesus / Tamsus)",
+          info["firstTitle"] == "Spalvų režimas" and info["themeFirst"] and info["themeBtns"] == ["Auto", "Šviesus", "Tamsus"], f"{info}")
+    check(f"{label} nustatymai: „98 benzino rodymas“ perjungiklis ir „Išvalyti išsaugotus duomenis“ yra",
+          info["seg98"] and info["clear"], f"{info}")
+    check(f"{label} nustatymai: EV šaltinio eilutė ir „Kuro Kainos 0.8.1“ apie programėlę",
+          info["ev"] and bool(info["about"]) and "Kuro Kainos 0.8.1" in info["about"], f"{info}")
+    n = info["dataN"]
+    check(f"{label} nustatymai: duomenų eilutė rodo degalinių skaičių ir „duomenys atnaujinti“",
+          n is not None and n > 0 and bool(info["dataLine"]) and re.match(rf"^{n} degalin\S* · duomenys atnaujinti ", info["dataLine"]) is not None,
+          f"dataN={n} line={info['dataLine']!r}")
+
+    # Spalvų režimas veikia: Tamsus -> data-theme=dark; Auto -> atributo nebėra
+    click_seg = "[...document.querySelectorAll('#sheet-body .settings > .seg[aria-label=\"Spalvų režimas\"] .seg-btn')].find((b) => b.textContent === '{}').click(); true"
+    await t.js(click_seg.format("Tamsus"))
+    await asyncio.sleep(0.3)
+    dark = await t.js("document.documentElement.getAttribute('data-theme')")
+    checked = await t.js("(document.querySelector('#sheet-body .settings > .seg[aria-label=\"Spalvų režimas\"] [aria-checked=true]') || {}).textContent")
+    check(f"{label} spalvų režimas: „Tamsus“ pritaikomas (data-theme=dark) ir pažymimas", dark == "dark" and checked == "Tamsus", f"data-theme={dark!r} checked={checked!r}")
+    await t.js(click_seg.format("Auto"))
+    await asyncio.sleep(0.3)
+    auto = await t.js("document.documentElement.getAttribute('data-theme')")
+    check(f"{label} spalvų režimas: „Auto“ grąžina automatinį (be data-theme)", auto is None, f"data-theme={auto!r}")
+
+    # 98 perjungiklis: Rodomas -> Paslėptas (atgal į numatytąjį)
+    click_98 = "[...document.querySelectorAll('#sheet-body .settings .seg.seg-sm[aria-label=\"98 benzino rodymas\"] .seg-btn')].find((b) => b.textContent === '{}').click(); true"
+    await t.js(click_98.format("Rodomas"))
+    await asyncio.sleep(0.3)
+    on = await t.js("(document.querySelector('#sheet-body .settings .seg.seg-sm[aria-label=\"98 benzino rodymas\"] [aria-checked=true]') || {}).textContent")
+    check(f"{label} 98 perjungiklis: „Rodomas“ pažymimas", on == "Rodomas", f"checked={on!r}")
+    await t.js(click_98.format("Paslėptas"))
+    await asyncio.sleep(0.3)
+    off = await t.js("(document.querySelector('#sheet-body .settings .seg.seg-sm[aria-label=\"98 benzino rodymas\"] [aria-checked=true]') || {}).textContent")
+    check(f"{label} 98 perjungiklis: grįžta į „Paslėptas“", off == "Paslėptas", f"checked={off!r}")
+
+    # „Išvalyti išsaugotus duomenis“: pašalina ks.static.ev / ks.static.evstats talpyklą
+    await t.js("KS.store.set('static.ev', {x: 1}); KS.store.set('static.evstats', {x: 1}); true")
+    await t.js("[...document.querySelectorAll('#sheet-body .settings button')].find((b) => b.textContent.trim() === 'Išvalyti išsaugotus duomenis').click(); true")
+    await asyncio.sleep(0.3)
+    cleared = await t.js("localStorage.getItem('ks.static.ev') === null && localStorage.getItem('ks.static.evstats') === null")
+    check(f"{label} „Išvalyti išsaugotus duomenis“ pašalina išsaugotą talpyklą", cleared is True, f"cleared={cleared}")
+
+
+async def scenario_settings_viewport(browser_port: int, base: str, w: int, h: int):
+    print(f"\n=== Nustatymai (API režimas), ekranas {w}×{h} ===")
+    req = urllib.request.Request(f"http://127.0.0.1:{browser_port}/json/new?about:blank", method="PUT")
+    target = json.load(urllib.request.urlopen(req))
+    ws = await websockets.connect(target["webSocketDebuggerUrl"], max_size=50_000_000)
+    t = Tab(ws)
+    try:
+        for dom in ("Runtime", "Log", "Page", "Network"):
+            await t.call(dom + ".enable")
+        await t.call("Emulation.setDeviceMetricsOverride", {"width": w, "height": h, "deviceScaleFactor": 2, "mobile": True})
+        await t.call("Emulation.setTouchEmulationEnabled", {"enabled": True, "maxTouchPoints": 5})
+        await t.goto(f"{base}/?{VILNIUS}&tab=nearby")
+        await tab_ready(t, "nearby")
+        t.take_errors()
+        label = f"[{w}x{h}][API]"
+        await check_settings(t, label)
+        await check_layout(t, f"{label} nustatymai", nav=False)
+        await t.js("document.getElementById('sheet-close').click(); true")
+        await t.wait_for("document.getElementById('sheet').hidden", 5)
+        no_errors(t, f"{label} nustatymai")
+    finally:
+        await t.close()
+        try:
+            urllib.request.urlopen(f"http://127.0.0.1:{browser_port}/json/close/{target['id']}", timeout=5)
+        except Exception:
+            pass
+
+
 async def run_all(base: str, chrome: str, browser_port: int, profile: str):
     proc = subprocess.Popen([chrome, "--headless=new", "--disable-gpu", "--no-first-run",
                              "--no-default-browser-check", "--hide-scrollbars", "--mute-audio",
@@ -727,6 +840,10 @@ async def run_all(base: str, chrome: str, browser_port: int, profile: str):
                 await scenario_98_stats_viewport(browser_port, base, w, h)
             except Exception as exc:  # noqa: BLE001
                 check(f"[{w}x{h}] 98/statistikos scenarijus baigtas be išimčių", False, f"{type(exc).__name__}: {exc}")
+            try:
+                await scenario_settings_viewport(browser_port, base, w, h)
+            except Exception as exc:  # noqa: BLE001
+                check(f"[{w}x{h}] nustatymų scenarijus baigtas be išimčių", False, f"{type(exc).__name__}: {exc}")
     finally:
         proc.terminate()
         try:
