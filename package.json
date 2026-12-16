@@ -1,8 +1,8 @@
 {
   "name": "kuro-sargas",
-  "version": "0.7.1",
+  "version": "0.8.0",
   "private": true,
-  "description": "Kuro Sargas – pigiausi degalai šalia jūsų (Capacitor Android apvalkalas frontend/ katalogui)",
+  "description": "Kuro Kainos – pigiausi degalai ir EV įkrovimas šalia jūsų (Capacitor Android apvalkalas frontend/ katalogui)",
   "scripts": {
     "cap:sync": "cap sync android",
     "build:apk": "cap sync android && cd android && ./gradlew assembleDebug --no-daemon"

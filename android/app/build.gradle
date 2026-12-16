@@ -9,8 +9,8 @@ android {
         applicationId "lt.kurosargas.app"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 8
-        versionName "0.7.1"
+        versionCode 9
+        versionName "0.8.0"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         // Tinklo saugumas: numatyta – tik HTTPS (išskyrus localhost).
         // `./gradlew assembleDebug -PkuroLanHttp=true` – leidžia HTTP LAN FastAPI serveriui.

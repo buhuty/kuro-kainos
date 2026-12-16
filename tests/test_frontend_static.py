@@ -303,7 +303,7 @@ def test_root_serves_index(client):
     assert r.headers["content-type"].startswith("text/html")
     assert r.text == INDEX.read_text(encoding="utf-8")
     r2 = client.get("/index.html")
-    assert r2.status_code == 200 and "Kuro Sargas" in r2.text
+    assert r2.status_code == 200 and "Kuro Kainos" in r2.text
 
 
 @pytest.mark.parametrize("path,ctype", [

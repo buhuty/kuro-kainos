@@ -1,6 +1,6 @@
 {
   "appId": "lt.kurosargas.app",
-  "appName": "Kuro Sargas",
+  "appName": "Kuro Kainos",
   "webDir": "frontend",
   "server": {
     "androidScheme": "http"

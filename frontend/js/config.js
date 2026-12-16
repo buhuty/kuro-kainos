@@ -100,8 +100,8 @@
    */
   function normalizeDataBase(input) {
     const r = parseUrl(input);
-    if (r.error === 'empty') return { ok: false, error: 'Įveskite duomenų adresą, pvz. https://vartotojas.github.io/kuro-sargas/data/' };
-    if (r.error === 'bad') return { ok: false, error: 'Netinkamas adresas. Pavyzdys: https://vartotojas.github.io/kuro-sargas/data/' };
+    if (r.error === 'empty') return { ok: false, error: 'Įveskite duomenų adresą, pvz. https://apps.gedmira.lt/kuro-kainos/data/' };
+    if (r.error === 'bad') return { ok: false, error: 'Netinkamas adresas. Pavyzdys: https://apps.gedmira.lt/kuro-kainos/data/' };
     if (r.error) return { ok: false, error: r.error };
     const u = r.url;
     if (u.protocol === 'http:' && !isLocalHost(u.hostname)) {
@@ -213,7 +213,7 @@
   KS.store = store;
   KS.ApiError = ApiError;
   KS.config = {
-    VERSION: '0.7.1',
+    VERSION: '0.8.0',
     REQUEST_TIMEOUT_MS: 10000,
     GEO_TIMEOUT_MS: 10000,
     STATIC_REFRESH_MS: 30 * 60 * 1000,

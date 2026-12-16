@@ -1,4 +1,4 @@
-# Kuro Sargas – 0 € HTTPS 24/7 publikavimas į nuosavą serverį (DirectAdmin / FTPS).
+# Kuro Kainos – 0 € HTTPS 24/7 publikavimas į nuosavą serverį (DirectAdmin / FTPS).
 # Veikia ir su PRIVATE GitHub repozitorija (nemokamai iki 2000 Actions min./mėn.).
 #
 # Reikalingi GitHub Secrets (Settings → Secrets and variables → Actions → Secrets):
@@ -7,8 +7,8 @@
 #   FTP_PASSWORD – atskiros FTP paskyros slaptažodis
 #
 # Neprivalomi Variables (Settings → Secrets and variables → Actions → Variables):
-#   KURO_DATA_URL   – numatyta https://apps.gedmira.lt/kuro-sargas/data
-#   FTP_REMOTE_DIR  – numatyta public_html/kuro-sargas
+#   KURO_DATA_URL   – numatyta https://apps.gedmira.lt/kuro-kainos/data
+#   FTP_REMOTE_DIR  – numatyta public_html/kuro-kainos
 name: Deploy Server (FTPS)
 
 on:
@@ -81,7 +81,7 @@ jobs:
         env:
           VAR_URL: ${{ vars.KURO_DATA_URL }}
         run: |
-          url="$(printf '%s' "${VAR_URL:-https://apps.gedmira.lt/kuro-sargas/data}" | tr -d '\r\n' | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')"
+          url="$(printf '%s' "${VAR_URL:-https://apps.gedmira.lt/kuro-kainos/data}" | tr -d '\r\n' | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')"
           url="${url%/}"
           if ! [[ "$url" =~ ^https://[A-Za-z0-9.-]+(:[0-9]+)?(/[A-Za-z0-9._~/-]*)?$ ]]; then
             echo "::error::Netinkamas duomenų adresas '$url' (reikia https://host/kelias)"; exit 1
@@ -171,7 +171,7 @@ jobs:
           FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
           FTP_REMOTE_DIR: ${{ vars.FTP_REMOTE_DIR }}
         run: |
-          remote_dir="$(printf '%s' "${FTP_REMOTE_DIR:-public_html/kuro-sargas}" | tr -d '\r\n' | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')"
+          remote_dir="$(printf '%s' "${FTP_REMOTE_DIR:-public_html/kuro-kainos}" | tr -d '\r\n' | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')"
           ftp_server="$(printf '%s' "$FTP_SERVER" | tr -d '\r\n' | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')"
           if ! [[ "$remote_dir" =~ ^[A-Za-z0-9._/-]+$ ]] || [[ "$remote_dir" == *".."* ]]; then
             echo "::error::Netinkamas FTP_REMOTE_DIR: '$remote_dir'"; exit 1

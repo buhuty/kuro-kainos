@@ -1362,7 +1362,7 @@
       id: 'data-input',
       label: 'Duomenų adresas (HTTPS)',
       value: cfg.savedDataBase,
-      placeholder: defData || 'https://vartotojas.github.io/kuro-sargas/data/',
+      placeholder: defData || 'https://apps.gedmira.lt/kuro-kainos/data/',
       help: [
         'Katalogas su latest.json (pvz. GitHub Pages). Veikia be savo serverio, 24/7. ',
         defData ? el('span', { text: 'Numatytasis: ' + defData }) : el('span', { text: 'Tuščia – naudojamas numatytasis (jei yra).' }),
@@ -1392,7 +1392,7 @@
         const st = await KS.api.checkStatus(v);
         const n = fmt.num(st.stations);
         const pr = fmt.num(st.prices);
-        if (n === null) throw new Error('Atsakymas gautas, bet tai ne Kuro Sargas serveris.');
+        if (n === null) throw new Error('Atsakymas gautas, bet tai ne Kuro Kainos serveris.');
         const sync = st.last_sync && typeof st.last_sync.freshness_text === 'string' ? st.last_sync.freshness_text : 'nežinoma';
         return 'Ryšys veikia: ' + fmt.count(n, 'degalinė', 'degalinės', 'degalinių') +
           (pr !== null ? ', ' + fmt.count(pr, 'kaina', 'kainos', 'kainų') : '') + '. Kainos: ' + sync + '.';
@@ -1449,7 +1449,7 @@
       el('h3', { class: 'section-title', text: 'Duomenys' }),
       el('p', { class: 'field-help', text: 'Praradus ryšį kelyje rodomi paskutiniai išsaugoti duomenys (HTTPS režime – visos Lietuvos degalinės).' }),
       clearBtn,
-      el('p', { class: 'source-note', text: 'Kuro Sargas ' + cfg.VERSION + ' · Kainos: Lietuvos energetikos agentūra (be lojalumo nuolaidų) · Degalinės ir žemėlapis © OpenStreetMap · Adresų paieška: Nominatim / Photon (komoot)' }));
+      el('p', { class: 'source-note', text: 'Kuro Kainos ' + cfg.VERSION + ' · Kainos: Lietuvos energetikos agentūra (be lojalumo nuolaidų) · Degalinės ir žemėlapis © OpenStreetMap · Adresų paieška: Nominatim / Photon (komoot)' }));
     ui.openSheet(content, { label: 'Nustatymai' });
   }
 

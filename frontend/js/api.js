@@ -68,7 +68,7 @@
         });
       }
       if (!body || typeof body !== 'object') {
-        throw new ApiError('Serveris grąžino netinkamą atsakymą. Ar tai tikrai Kuro Sargas serveris?', { kind: 'parse' });
+        throw new ApiError('Serveris grąžino netinkamą atsakymą. Ar tai tikrai Kuro Kainos serveris?', { kind: 'parse' });
       }
       return body;
     } finally {
