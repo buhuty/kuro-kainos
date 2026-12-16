@@ -1,0 +1,223 @@
+# Kuro Sargas – 0 € HTTPS 24/7 publikavimas į nuosavą serverį (DirectAdmin / FTPS).
+# Veikia ir su PRIVATE GitHub repozitorija (nemokamai iki 2000 Actions min./mėn.).
+#
+# Reikalingi GitHub Secrets (Settings → Secrets and variables → Actions → Secrets):
+#   FTP_SERVER   – pvz. vilkas.serveriai.lt
+#   FTP_USERNAME – pvz. deploy@apps.gedmira.lt
+#   FTP_PASSWORD – atskiros FTP paskyros slaptažodis
+#
+# Neprivalomi Variables (Settings → Secrets and variables → Actions → Variables):
+#   KURO_DATA_URL   – numatyta https://apps.gedmira.lt/kuro-sargas/data
+#   FTP_REMOTE_DIR  – numatyta public_html/kuro-sargas
+name: Deploy Server (FTPS)
+
+on:
+  schedule:
+    - cron: "20 */2 * * *"
+    - cron: "0 4 * * 1" # keepalive (pirmadieniais)
+  workflow_dispatch:
+    inputs:
+      allow_clean_start:
+        description: "Pradėti be ankstesnės istorijos, jei gyvo puslapio duomenų nepavyksta atkurti (exit 4)"
+        type: boolean
+        default: false
+  push:
+    branches: [main, master]
+    paths:
+      - "frontend/**"
+      - "backend/**"
+      - "requirements.txt"
+      - ".github/workflows/deploy-server.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-server
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: github.event.schedule != '0 4 * * 1'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - name: Patikrinti FTPS nustatymus
+        id: check
+        env:
+          HAS_SERVER: ${{ secrets.FTP_SERVER != '' }}
+          HAS_USER: ${{ secrets.FTP_USERNAME != '' }}
+          HAS_PASS: ${{ secrets.FTP_PASSWORD != '' }}
+        run: |
+          if [ "$HAS_SERVER" != "true" ] || [ "$HAS_USER" != "true" ] || [ "$HAS_PASS" != "true" ]; then
+            echo "::notice::FTP_SERVER / FTP_USERNAME / FTP_PASSWORD dar nesuvesti GitHub Secrets – publikavimas į serverį praleistas."
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Checkout
+        if: steps.check.outputs.ready == 'true'
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Python 3.12
+        if: steps.check.outputs.ready == 'true'
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Priklausomybės ir lftp
+        if: steps.check.outputs.ready == 'true'
+        run: |
+          pip install -r requirements.txt
+          sudo apt-get update -qq && sudo apt-get install -y -qq lftp
+
+      - name: Duomenų adresas
+        if: steps.check.outputs.ready == 'true'
+        id: url
+        env:
+          VAR_URL: ${{ vars.KURO_DATA_URL }}
+        run: |
+          url="${VAR_URL:-https://apps.gedmira.lt/kuro-sargas/data}"
+          url="${url%/}"
+          if ! [[ "$url" =~ ^https://[A-Za-z0-9.-]+(:[0-9]+)?(/[A-Za-z0-9._~/-]*)?$ ]]; then
+            echo "::error::Netinkamas duomenų adresas (reikia https://host/kelias)"; exit 1
+          fi
+          echo "data_url=$url" >> "$GITHUB_OUTPUT"
+          echo "Duomenų adresas: $url"
+
+      - name: Surinkimas ir eksportas (seed iš gyvo serverio)
+        if: steps.check.outputs.ready == 'true'
+        env:
+          KURO_DB_PATH: ${{ runner.temp }}/kuro.db
+          KURO_PRICE_SOURCES: ena
+          KURO_EV_SYNC: "1"
+          SEED_URL: ${{ steps.url.outputs.data_url }}
+          ALLOW_CLEAN: ${{ inputs.allow_clean_start && '1' || '' }}
+        run: |
+          mkdir -p site
+          cp -r frontend/. site/
+          mkdir -p site/data
+          set +e
+          extra=()
+          if [ "$ALLOW_CLEAN" = "1" ]; then extra+=(--allow-clean-start); fi
+          python -m backend.export_static --out site/data --sync --seed-from "$SEED_URL" "${extra[@]}"
+          code=$?
+          set -e
+          if [ "$code" -eq 3 ]; then
+            echo "::error::Per mažai kainų (ENA ir seed nepasiekiami) – serveris NEperrašomas."
+            exit 3
+          elif [ "$code" -eq 4 ]; then
+            echo "::error::Nepavyko atkurti ankstesnių duomenų (ne 404) – NEpublikuojama, kad nebūtų prarasta 30 d. istorija."
+            exit 4
+          elif [ "$code" -ne 0 ]; then
+            echo "::error::export_static klaida (kodas $code)"
+            exit "$code"
+          fi
+          ls -lh site/data
+
+      - name: Paruošti HTTPS svetainę ir .htaccess (CORS + saugumas)
+        if: steps.check.outputs.ready == 'true'
+        run: |
+          # HTTPS svetainėje http: connect-src nereikalingas
+          sed -E -i 's/(connect-src[^;"]*) http:([ ;"])/\1\2/' site/index.html
+          test -f site/index.html
+          test -f site/data/latest.json
+          test -f site/data/stats.json
+          cat <<'HTACCESS' > site/.htaccess
+          AddDefaultCharset UTF-8
+          Options -Indexes
+          DirectoryIndex index.html
+
+          <IfModule mod_rewrite.c>
+          RewriteEngine On
+          RewriteRule ^\.well-known/acme-challenge/ - [L]
+          RewriteCond %{HTTPS} !=on
+          RewriteCond %{HTTP:X-Forwarded-Proto} !=https
+          RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [R=301,L,NE]
+          </IfModule>
+
+          <IfModule mod_headers.c>
+          Header always set X-Content-Type-Options "nosniff"
+          Header always set Referrer-Policy "no-referrer"
+          Header always set X-Frame-Options "DENY"
+          Header always set Permissions-Policy "geolocation=(self), camera=(), microphone=()"
+          Header always set Strict-Transport-Security "max-age=31536000" env=HTTPS
+          <FilesMatch "\.json$">
+          Header always set Access-Control-Allow-Origin "*"
+          Header always set Cache-Control "no-cache"
+          </FilesMatch>
+          <FilesMatch "\.(html|js|css)$">
+          Header always set Cache-Control "no-cache"
+          </FilesMatch>
+          <FilesMatch "\.(png|jpg|jpeg|svg|ico|webp)$">
+          Header always set Cache-Control "public, max-age=2592000"
+          </FilesMatch>
+          </IfModule>
+
+          <IfModule mod_deflate.c>
+          AddOutputFilterByType DEFLATE text/html text/css application/javascript application/json image/svg+xml
+          </IfModule>
+          HTACCESS
+
+      - name: Įkelti per FTPS (TLS) į serverį
+        if: steps.check.outputs.ready == 'true'
+        env:
+          FTP_SERVER: ${{ secrets.FTP_SERVER }}
+          FTP_USERNAME: ${{ secrets.FTP_USERNAME }}
+          FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
+          FTP_REMOTE_DIR: ${{ vars.FTP_REMOTE_DIR }}
+        run: |
+          remote_dir="${FTP_REMOTE_DIR:-public_html/kuro-sargas}"
+          if ! [[ "$remote_dir" =~ ^[A-Za-z0-9._/-]+$ ]] || [[ "$remote_dir" == *".."* ]]; then
+            echo "::error::Netinkamas FTP_REMOTE_DIR"; exit 1
+          fi
+          if ! [[ "$FTP_SERVER" =~ ^[A-Za-z0-9.-]+$ ]]; then
+            echo "::error::Netinkamas FTP_SERVER"; exit 1
+          fi
+          # Slaptažodis perduodamas per ~/.netrc (chmod 600) – nepateks į ps ir atsparus specialiesiems simboliams
+          umask 077
+          python - <<'PY'
+          import os
+          from pathlib import Path
+          def q(s): return '"' + s.replace('\\', '\\\\').replace('"', '\\"') + '"'
+          p = Path.home() / ".netrc"
+          p.write_text(
+              f"machine {os.environ['FTP_SERVER']}\n"
+              f"  login {q(os.environ['FTP_USERNAME'])}\n"
+              f"  password {q(os.environ['FTP_PASSWORD'])}\n",
+              encoding="utf-8",
+          )
+          PY
+          trap 'rm -f "$HOME/.netrc"' EXIT
+          lftp -f - <<EOF
+          set cmd:fail-exit true
+          set net:timeout 25
+          set net:max-retries 3
+          set ftp:passive-mode true
+          set ftp:ssl-force true
+          set ftp:ssl-protect-data true
+          set ssl:verify-certificate yes
+          open "$FTP_SERVER"
+          mkdir -pf "$remote_dir/data"
+          mirror -R --delete --parallel=2 --exclude ^data/ site "$remote_dir"
+          mirror -R --parallel=2 site/data "$remote_dir/data"
+          bye
+          EOF
+
+  keepalive:
+    if: github.event.schedule == '0 4 * * 1'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: Keepalive (kartą per savaitę)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api -X PUT "repos/${GITHUB_REPOSITORY}/actions/workflows/deploy-server.yml/enable"
+          echo "Deploy Server workflow keepalive atnaujintas."

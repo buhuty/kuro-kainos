@@ -213,7 +213,7 @@
   KS.store = store;
   KS.ApiError = ApiError;
   KS.config = {
-    VERSION: '0.7.0',
+    VERSION: '0.7.1',
     REQUEST_TIMEOUT_MS: 10000,
     GEO_TIMEOUT_MS: 10000,
     STATIC_REFRESH_MS: 30 * 60 * 1000,
