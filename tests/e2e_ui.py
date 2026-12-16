@@ -46,12 +46,74 @@ WAZE_RX = r"^https://waze\.com/ul\?ll=-?\d+\.\d+,-?\d+\.\d+&navigate=yes$"
 GMAPS_RX = r"^https://www\.google\.com/maps/dir/\?api=1&destination=-?\d+\.\d+,-?\d+\.\d+$"
 
 RESULTS: list[tuple[str, bool, str]] = []
+XFAILS: list[tuple[str, str]] = []
+STATS_PAST_DAYS = 9          # sintetinės praėjusių dienų daily_stats eilutės (95 ir D) testinėje DB kopijoje
 
 
 def check(name: str, ok: bool, detail: str = "") -> bool:
     RESULTS.append((name, bool(ok), detail))
     print(("  PASS " if ok else "  FAIL ") + name + (f" – {detail}" if detail and not ok else ""))
     return ok
+
+
+def xcheck(name: str, ok: bool, reason: str, detail: str = "") -> bool:
+    """Žinoma klaida (strict xfail): nepavykus – XFAIL (ne klaida), netikėtai praėjus – FAIL (XPASS)."""
+    if ok:
+        RESULTS.append((f"XPASS {name}", False, f"žinoma klaida nebeatsikartoja – pašalinkite xfail ({reason})"))
+        print(f"  FAIL XPASS {name} – pašalinkite xfail")
+        return False
+    XFAILS.append((name, f"{reason} | {detail}"))
+    print(f"  XFAIL {name} – {reason}" + (f" ({detail})" if detail else ""))
+    return True
+
+
+def prepare_db_copy(src: str, dst: str, past_days: int = STATS_PAST_DAYS) -> dict:
+    """Nukopijuoja realią DB (originalas nekeičiamas) ir papildo kopiją kelių dienų daily_stats:
+    šiandiena – tikra record_daily_stats() suvestinė, praėjusios dienos (tik 95 ir D) – sintetinės.
+    LPG lieka tik su šiandiena (tikrinama „mažiau nei 2 dienos“ būsena)."""
+    import sqlite3
+    from datetime import datetime, timedelta, timezone
+
+    if str(ROOT) not in sys.path:
+        sys.path.insert(0, str(ROOT))
+    from backend import database as kdb
+
+    # Saugi kopija per sqlite backup (įskaitant WAL), originalas atidaromas tik skaitymui.
+    s = sqlite3.connect(f"file:{src}?mode=ro", uri=True)
+    d = sqlite3.connect(dst)
+    s.backup(d)
+    s.close()
+    d.close()
+    conn = kdb.get_connection(dst)
+    try:
+        kdb.init_db(conn)
+        now = datetime.now(timezone.utc)
+        snap = kdb.record_daily_stats(conn, now=now)
+        today = kdb.local_date_str(now)
+        info = {"today": today, "fuels": {}}
+        for fuel in ("95", "D"):
+            base = snap.get(fuel) or {"min_price": 1.45, "max_price": 1.75, "avg_price": 1.6, "median_price": 1.6,
+                                      "min_station_name": "Testinė", "min_city": "Vilnius",
+                                      "max_station_name": "Testinė", "max_city": "Kaunas", "station_count": 100}
+            for i in range(1, past_days + 1):
+                day = kdb.local_date_str(now - timedelta(days=i))
+                k = ((i * 7) % 5 - 2) / 100.0          # -0.02 … +0.02
+                lo = round(base["min_price"] + k, 3)
+                hi = round(base["max_price"] + k / 2 + 0.01, 3)
+                avg = round((lo + hi) / 2, 3)
+                conn.execute(
+                    "INSERT OR IGNORE INTO daily_stats (date, fuel, min_price, max_price, avg_price, median_price, "
+                    "min_station_name, min_city, max_station_name, max_city, station_count, updated_at) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    (day, fuel, lo, hi, avg, avg, base["min_station_name"], base["min_city"],
+                     base["max_station_name"], base["max_city"], base["station_count"], day + "T10:00:00Z"))
+        conn.commit()
+        for fuel, n in conn.execute("SELECT fuel, COUNT(*) FROM daily_stats GROUP BY fuel"):
+            info["fuels"][fuel] = n
+        info["today_fuels"] = sorted(snap)
+        return info
+    finally:
+        conn.close()
 
 
 def wait_http(url: str, timeout: float = 20.0) -> None:
@@ -206,6 +268,275 @@ def no_errors(t: Tab, label: str, ignore_network: bool = False):
     check(f"{label}: be JS klaidų", not errs, "; ".join(errs[:5]))
 
 
+# ------------------------------------------- 6 etapas: 98 opcija ir LT statistika
+JS_SHEET_FUELS = """(() => { const b = document.getElementById('sheet-body');
+    return { tags: [...b.querySelectorAll('.pt-row .fuel-tag')].map((e) => e.textContent),
+             empty: [...b.querySelectorAll('.pt-row')].map((r) => r.classList.contains('empty')),
+             chart: !!b.querySelector('.chart-box svg, .chart-box canvas'),
+             note: (b.querySelector('.chart-box') || {}).textContent || '' }; })()"""
+
+
+def sheet_fuels_ok(sheet: dict, show98: bool) -> bool:
+    tags = sheet["tags"]
+    if show98:
+        return tags == ["95", "98", "D", "LPG"]
+    if "98" in tags:   # be opcijos 98 eilutė leidžiama tik jei degalinė realiai turi 98 kainą
+        return tags == ["95", "98", "D", "LPG"] and not sheet["empty"][1]
+    return tags == ["95", "D", "LPG"]
+
+
+JS_FUEL_SEGS = """(() => { const o = {};
+  for (const id of ['fuel-seg', 'map-fuel-seg', 'cheap-fuel-seg', 'fav-fuel-seg']) {
+    o[id] = [...document.querySelectorAll('#' + id + ' .seg-btn')].map((b) => b.dataset.value); }
+  o.ls = localStorage.getItem('ks.show98');
+  o.checked = (document.querySelector('#fuel-seg [aria-checked=true]') || {}).dataset?.value || null;
+  return o; })()"""
+
+JS_LT_STATS = """(() => {
+  const box = document.getElementById('lt-stats');
+  if (!box) return { exists: false };
+  const iw = window.innerWidth;
+  const r = (e) => { const b = e.getBoundingClientRect(); return { l: Math.round(b.left), r: Math.round(b.right), w: Math.round(b.width), h: Math.round(b.height) }; };
+  const kpis = [...box.querySelectorAll('.stats-kpi')].map((k) => ({
+    label: (k.querySelector('.kpi-label') || {}).textContent || '', val: (k.querySelector('.kpi-val') || {}).textContent || '',
+    meta: (k.querySelector('.kpi-meta') || {}).textContent || '', rect: r(k),
+    valClipped: (() => { const v = k.querySelector('.kpi-val'); return !v || v.scrollWidth > v.clientWidth + 1; })() }));
+  const btns = [...box.querySelectorAll('.stats-days .seg-btn')].map((b) => ({ t: b.textContent, v: b.dataset.value,
+    on: b.getAttribute('aria-checked') === 'true', rect: r(b), clipped: b.scrollWidth > b.clientWidth + 1 }));
+  const svg = box.querySelector('svg.stats-chart');
+  const paths = svg ? [...svg.querySelectorAll('path')].map((p) => p.getAttribute('d') || '') : [];
+  const card = r(box);
+  return { exists: true, hidden: box.hidden, display: getComputedStyle(box).display, card, iw,
+           title: (box.querySelector('.stats-title') || {}).textContent || '', sub: (box.querySelector('.stats-sub') || {}).textContent || '',
+           kpis, btns, svg: !!svg, svgW: svg ? Math.round(svg.getBoundingClientRect().width) : 0,
+           svgLines: svg ? ['stats-min', 'stats-avg', 'stats-max'].map((c) => !!svg.querySelector('path.' + c)) : [],
+           paths, label: svg ? svg.getAttribute('aria-label') : '',
+           legend: (box.querySelector('.st-lg-days') || {}).textContent || '', note: (box.querySelector('.stats-note') || {}).textContent || '',
+           spread: (box.querySelector('.stats-spread') || {}).textContent || '',
+           text: box.textContent, sw: box.scrollWidth, cw: box.clientWidth, inner: box.innerHTML.length,
+           skeleton: !!box.querySelector('.sk') };
+})()"""
+
+PRICE_RX = r"^\d+,\d{2,3}\s?€"
+
+
+async def lt_stats_ready(t: Tab, want_chart: bool | None = None) -> dict:
+    cond = "(() => { const b = document.getElementById('lt-stats'); return b && (b.hidden || (!b.querySelector('.sk') && !!b.querySelector('.stats-kpis'))); })()"
+    await t.wait_for(cond, 20)
+    if want_chart:
+        await t.wait_for("!!document.querySelector('#lt-stats svg.stats-chart')", 10)
+    await asyncio.sleep(0.3)
+    return await t.js(JS_LT_STATS)
+
+
+def check_lt_stats(s: dict, label: str, fuel: str, chart: bool, days_n: int | None = None):
+    import re
+    ok_vis = s.get("exists") and not s["hidden"] and s["display"] != "none"
+    check(f"{label}: #lt-stats kortelė matoma", ok_vis, f"{s}")
+    if not ok_vis:
+        return
+    check(f"{label}: antraštė su kuro rūšimi ({fuel})", s["title"].startswith("Lietuvos statistika") and fuel in s["title"], s["title"])
+    labels = [k["label"] for k in s["kpis"]]
+    check(f"{label}: 3 KPI Žemiausia / Vidurkis / Aukščiausia", labels == ["Žemiausia", "Vidurkis", "Aukščiausia"], f"{labels}")
+    vals = [k["val"] for k in s["kpis"]]
+    check(f"{label}: KPI kainos suformatuotos (x,xxx €)", len(vals) == 3 and all(re.match(PRICE_RX, v) for v in vals), f"{vals}")
+    nums = [float(re.sub(r"[^\d,]", "", v).replace(",", ".")) for v in vals if re.match(PRICE_RX, v)]
+    check(f"{label}: min ≤ vidurkis ≤ max", len(nums) == 3 and nums[0] <= nums[1] <= nums[2], f"{nums}")
+    check(f"{label}: KPI reikšmės nenukirptos", not any(k["valClipped"] for k in s["kpis"]), f"{s['kpis']}")
+    cols_ok = all(k["rect"]["l"] >= 0 and k["rect"]["r"] <= s["iw"] for k in s["kpis"])
+    same_row = len({k["rect"]["h"] for k in s["kpis"]}) >= 1 and len(s["kpis"]) == 3 and s["kpis"][0]["rect"]["r"] <= s["kpis"][1]["rect"]["l"] + 1
+    check(f"{label}: 3 KPI stulpeliai telpa ekrane vienoje eilutėje", cols_ok and same_row, f"{[k['rect'] for k in s['kpis']]} iw={s['iw']}")
+    check(f"{label}: kortelė be horizontalaus scroll ir telpa ekrane",
+          s["sw"] <= s["cw"] + 1 and s["card"]["l"] >= 0 and s["card"]["r"] <= s["iw"], f"sw={s['sw']} cw={s['cw']} card={s['card']} iw={s['iw']}")
+    bad = re.findall(r".{0,20}\b(?:null|undefined|NaN|Infinity)\b.{0,20}", s["text"] + " " + (s["label"] or ""))
+    check(f"{label}: kortelėje nėra null/undefined/NaN", not bad, f"{bad[:3]}")
+    btns = s["btns"]
+    check(f"{label}: laikotarpio mygtukai 7 d. / 30 d. / 1 m. / Visi", [b["t"] for b in btns] == ["7 d.", "30 d.", "1 m.", "Visi"], f"{btns}")
+    check(f"{label}: laikotarpio mygtukai telpa ekrane ir kortelėje",
+          bool(btns) and all(b["rect"]["l"] >= s["card"]["l"] and b["rect"]["r"] <= min(s["card"]["r"], s["iw"]) for b in btns),
+          f"{[b['rect'] for b in btns]} card={s['card']}")
+    check(f"{label}: laikotarpio mygtukų tekstas nenukirptas (be …)", bool(btns) and not any(b["clipped"] for b in btns), f"{btns}")
+    small = [b for b in btns if b["rect"]["w"] < 48 or b["rect"]["h"] < 48]
+    check(f"{label}: laikotarpio mygtukai ≥48 px aukščio", bool(btns) and all(b["rect"]["h"] >= 48 for b in btns),
+          f"{[(b['t'], b['rect']['w'], b['rect']['h']) for b in btns]}")
+    check(f"{label}: laikotarpio mygtukai ≥48 px pločio", bool(btns) and not small,
+          f"{[(b['t'], b['rect']['w'], b['rect']['h']) for b in btns]}")
+    if chart:
+        check(f"{label}: SVG grafikas su min / vid. / maks. linijomis", s["svg"] and all(s["svgLines"]), f"svg={s['svg']} {s['svgLines']} note={s['note']!r}")
+        check(f"{label}: SVG kelių koordinatės baigtinės (be NaN)", s["svg"] and all(p and "NaN" not in p and "Infinity" not in p for p in s["paths"]), f"{[p[:60] for p in s['paths']]}")
+        check(f"{label}: SVG neišeina už ekrano", 0 < s["svgW"] <= s["iw"], f"svgW={s['svgW']} iw={s['iw']}")
+        if days_n is not None:
+            check(f"{label}: legenda rodo dienų skaičių ({days_n})", s["legend"].startswith(str(days_n) + " "), repr(s["legend"]))
+    else:
+        check(f"{label}: < 2 dienų – vietoje grafiko paaiškinimas", not s["svg"] and "bent 2 dienas" in s["note"], f"svg={s['svg']} note={s['note']!r}")
+
+
+async def scenario_98_and_stats(t: Tab, base: str, vp: str, mode: str, past_days: int = STATS_PAST_DAYS,
+                                errors=None):
+    """Bendras API ir statinio režimo scenarijus: 98 opcija (⚙) ir „Pigiausia LT“ statistikos kortelė."""
+    errors = errors or no_errors
+    L = f"[{vp}][{mode}]"
+    await t.goto(base + "/")
+    await t.js("localStorage.clear(); true")
+    t.take_errors()
+
+    # ---- numatytai kuro juostose tik 95 / D / LPG
+    await t.goto(f"{base}/?{VILNIUS}&tab=nearby&theme=light")
+    await tab_ready(t, "nearby")
+    segs = await t.js(JS_FUEL_SEGS)
+    check(f"{L} numatytai visose kuro juostose tik 95/D/LPG (be 98)",
+          all(segs[k] == ["95", "D", "LPG"] for k in ("fuel-seg", "map-fuel-seg", "cheap-fuel-seg", "fav-fuel-seg"))
+          and segs["ls"] is None, f"{segs}")
+    fuel_btns = await t.js("[...document.querySelectorAll('#fuel-seg .seg-btn')].map((b) => { const r = b.getBoundingClientRect(); return [Math.round(r.width), Math.round(r.height), Math.round(r.right)]; })")
+    check(f"{L} kuro mygtukai ≥48×48 ir telpa ekrane", all(w >= 48 and h >= 48 and r <= int(vp.split("x")[0]) for w, h, r in fuel_btns), f"{fuel_btns}")
+
+    # ---- „Pigiausia LT“: statistikos kortelė (D – su ≥2 dienomis)
+    await t.js("document.querySelector('.bottom-nav .nav-btn[data-tab=cheapest]').click(); true")
+    await tab_ready(t, "cheapest")
+    s = await lt_stats_ready(t, want_chart=True)
+    check_lt_stats(s, f"{L} Pigiausia LT (D, 30 d.)", "D", chart=True, days_n=past_days + 1)
+    check(f"{L} kortelė virš TOP sąrašo", await t.js(
+        "(() => { const a = document.getElementById('lt-stats'), b = document.getElementById('cheapest-list'); "
+        "return !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING); })()"))
+    on30 = [b["t"] for b in s.get("btns", []) if b["on"]]
+    check(f"{L} numatytas laikotarpis 30 d.", on30 == ["30 d."], f"{on30}")
+    await check_layout(t, f"{L} Pigiausia LT su statistika")
+    errors(t, f"{L} Pigiausia LT su statistika")
+
+    # laikotarpis 7 d. -> 7 taškai, išlieka po perkrovimo
+    await t.js("[...document.querySelectorAll('#lt-stats .stats-days .seg-btn')].find((b) => b.textContent === '7 d.').click(); true")
+    await asyncio.sleep(0.3)
+    s7 = await lt_stats_ready(t, want_chart=True)
+    check(f"{L} 7 d. laikotarpis: 7 dienos ir pažymėtas 7 d.",
+          s7.get("legend", "").startswith("7 ") and [b["t"] for b in s7.get("btns", []) if b["on"]] == ["7 d."], f"{s7.get('legend')!r} {s7.get('btns')}")
+    await t.js("[...document.querySelectorAll('#lt-stats .stats-days .seg-btn')].find((b) => b.textContent === 'Visi').click(); true")
+    await asyncio.sleep(0.3)
+    sall = await lt_stats_ready(t, want_chart=True)
+    check(f"{L} „Visi“: visos {past_days + 1} d.", sall.get("legend", "").startswith(f"{past_days + 1} "), repr(sall.get("legend")))
+    # perkrovimas be ?tab= – atkuriamas paskutinis skirtukas (ks.tab) ir laikotarpis (ks.statsDays)
+    await t.goto(f"{base}/?{VILNIUS}")
+    await tab_ready(t, "cheapest")
+    sr = await lt_stats_ready(t, want_chart=True)
+    check(f"{L} laikotarpis išlieka po perkrovimo (ks.statsDays)", [b["t"] for b in sr.get("btns", []) if b["on"]] == ["Visi"], f"{sr.get('btns')}")
+    await check_layout(t, f"{L} Pigiausia LT po laikotarpio keitimo")
+
+    # 95 – irgi su grafiku; LPG – tik šiandiena -> paaiškinimas
+    await t.js("document.querySelector('#cheap-fuel-seg .seg-btn[data-value=\"95\"]').click(); true")
+    await asyncio.sleep(0.3)
+    await tab_ready(t, "cheapest")
+    s95 = await lt_stats_ready(t, want_chart=True)
+    check_lt_stats(s95, f"{L} Pigiausia LT (95)", "95", chart=True)
+    await t.js("document.querySelector('#cheap-fuel-seg .seg-btn[data-value=\"LPG\"]').click(); true")
+    await asyncio.sleep(0.3)
+    await tab_ready(t, "cheapest")
+    slpg = await lt_stats_ready(t)
+    check_lt_stats(slpg, f"{L} Pigiausia LT (LPG, 1 diena)", "LPG", chart=False)
+    await check_layout(t, f"{L} Pigiausia LT (LPG)")
+    errors(t, f"{L} statistika 95/LPG")
+    await t.js("document.querySelector('#cheap-fuel-seg .seg-btn[data-value=\"D\"]').click(); true")
+    await asyncio.sleep(0.3)
+    await tab_ready(t, "cheapest")
+
+    # ---- ⚙ -> „98 benzinas (opcija)“ -> „Rodomas“
+    await t.js("document.getElementById('btn-settings').click(); true")
+    await t.wait_for("!document.getElementById('sheet').hidden && [...document.querySelectorAll('#sheet-body .section-title')].some((h) => h.textContent.includes('98 benzinas (opcija)'))", 5)
+    opt = await t.js("""(() => { const h = [...document.querySelectorAll('#sheet-body .section-title')].find((x) => x.textContent.includes('98 benzinas (opcija)'));
+        if (!h) return null; let n = h.nextElementSibling; while (n && !n.classList.contains('seg')) n = n.nextElementSibling;
+        return n ? { title: h.textContent, btns: [...n.querySelectorAll('.seg-btn')].map((b) => ({ t: b.textContent, on: b.getAttribute('aria-checked') === 'true',
+                                                                                                   h: Math.round(b.getBoundingClientRect().height) })) } : { title: h.textContent }; })()""")
+    check(f"{L} ⚙: „Kuro rūšys · 98 benzinas (opcija)“ – Paslėptas/Rodomas, numatyta Paslėptas",
+          bool(opt) and [b["t"] for b in opt.get("btns", [])] == ["Paslėptas", "Rodomas"]
+          and [b["on"] for b in opt["btns"]] == [True, False] and all(b["h"] >= 48 for b in opt["btns"]), f"{opt}")
+    await check_layout(t, f"{L} nustatymai su 98 opcija", nav=False)
+    await t.js("[...document.querySelectorAll('#sheet-body .seg-btn')].find((b) => b.textContent === 'Rodomas').click(); true")
+    await asyncio.sleep(0.5)
+    segs = await t.js(JS_FUEL_SEGS)
+    check(f"{L} įjungus „Rodomas“ 98 atsiranda visose kuro juostose (95, 98, D, LPG)",
+          all(segs[k] == ["95", "98", "D", "LPG"] for k in ("fuel-seg", "map-fuel-seg", "cheap-fuel-seg", "fav-fuel-seg"))
+          and segs["ls"] == "true", f"{segs}")
+    await t.js("document.getElementById('sheet-close').click(); true")
+    await t.wait_for("document.getElementById('sheet').hidden", 5)
+    fuel_btns = await t.js("[...document.querySelectorAll('#cheap-fuel-seg .seg-btn')].map((b) => { const r = b.getBoundingClientRect(); return [Math.round(r.width), Math.round(r.height), Math.round(r.right), b.scrollWidth > b.clientWidth + 1]; })")
+    check(f"{L} 4 kuro mygtukai ≥48×48, telpa {vp.split('x')[0]} px, tekstas nenukirptas",
+          len(fuel_btns) == 4 and all(w >= 48 and h >= 48 and r <= int(vp.split("x")[0]) and not c for w, h, r, c in fuel_btns), f"{fuel_btns}")
+    await t.goto(f"{base}/?{VILNIUS}&tab=cheapest")
+    await tab_ready(t, "cheapest")
+    segs = await t.js(JS_FUEL_SEGS)
+    check(f"{L} 98 išlieka po perkrovimo", segs["fuel-seg"] == ["95", "98", "D", "LPG"] and segs["ls"] == "true", f"{segs}")
+    errors(t, f"{L} 98 įjungimas")
+
+    # pasirinkus 98: TOP sąraše paaiškinimas, statistikos kortelė paslėpta, be klaidų
+    await t.js("document.querySelector('#cheap-fuel-seg .seg-btn[data-value=\"98\"]').click(); true")
+    await asyncio.sleep(0.8)
+    # laukiame, kol #lt-stats pereis į paslėptą būseną (be race prieš skaitymą)
+    await t.wait_for("(() => { const b = document.getElementById('lt-stats'); return !!b && b.hidden && !!document.querySelector('#cheapest-list .note-wrap'); })()", 10)
+    s98 = await t.js("""({ hidden: document.getElementById('lt-stats').hidden, note: !!document.querySelector('#cheapest-list .note-wrap'),
+                           checked: (document.querySelector('#cheap-fuel-seg [aria-checked=true]') || {}).dataset?.value })""")
+    check(f"{L} 98: Pigiausia LT rodo 98 paaiškinimą, #lt-stats paslėpta", s98["hidden"] and s98["note"] and s98["checked"] == "98", f"{s98}")
+    await check_layout(t, f"{L} Pigiausia LT (98)")
+    # detalus langas su įjungta opcija – 4 eilutės (įskaitant 98)
+    await t.js("document.querySelector('.bottom-nav .nav-btn[data-tab=nearby]').click(); true")
+    await tab_ready(t, "nearby")
+    await t.js("document.querySelector('#fuel-seg .seg-btn[data-value=\"D\"]').click(); true")
+    await asyncio.sleep(0.3)
+    await tab_ready(t, "nearby")
+    await t.js("document.querySelector('#nearby-list .card-main').click(); true")
+    await t.wait_for("!document.getElementById('sheet').hidden && document.querySelectorAll('#sheet-body .pt-row').length > 0", 10)
+    await asyncio.sleep(0.5)
+    sheet = await t.js(JS_SHEET_FUELS)
+    check(f"{L} įjungus 98 – detaliame lange 4 kuro rūšys (95, 98, D, LPG)", sheet_fuels_ok(sheet, show98=True), f"{sheet}")
+    await check_layout(t, f"{L} detalus langas su 98", nav=False)
+    await t.js("document.getElementById('sheet-close').click(); true")
+    await t.wait_for("document.getElementById('sheet').hidden", 5)
+
+    # ---- išjungus – 98 dingsta (pasirinktas 98 -> D)
+    await t.js("document.querySelector('#fuel-seg .seg-btn[data-value=\"98\"]').click(); true")
+    await asyncio.sleep(0.5)
+    await t.js("document.getElementById('btn-settings').click(); true")
+    await t.wait_for("!document.getElementById('sheet').hidden && [...document.querySelectorAll('#sheet-body .seg-btn')].some((b) => b.textContent === 'Paslėptas')", 5)
+    await t.js("[...document.querySelectorAll('#sheet-body .seg-btn')].find((b) => b.textContent === 'Paslėptas').click(); true")
+    await asyncio.sleep(0.5)
+    await t.js("document.getElementById('sheet-close').click(); true")
+    await t.wait_for("document.getElementById('sheet').hidden", 5)
+    segs = await t.js(JS_FUEL_SEGS)
+    ls_fuel = await t.js("localStorage.getItem('ks.fuel')")
+    check(f"{L} išjungus 98 dingsta iš visų juostų, pasirinkimas grįžta į D",
+          all(segs[k] == ["95", "D", "LPG"] for k in ("fuel-seg", "map-fuel-seg", "cheap-fuel-seg", "fav-fuel-seg"))
+          and segs["ls"] == "false" and segs["checked"] == "D" and ls_fuel == '"D"', f"{segs} ks.fuel={ls_fuel}")
+    await t.reload()
+    await tab_ready(t, "nearby")
+    segs = await t.js(JS_FUEL_SEGS)
+    check(f"{L} išjungtas 98 neatsiranda po perkrovimo", segs["fuel-seg"] == ["95", "D", "LPG"], f"{segs}")
+    # ?fuel=98 URL be opcijos – 98 rodomas laikinai (pasirinktas), be klaidų
+    await t.goto(f"{base}/?{VILNIUS}&tab=cheapest&fuel=98")
+    await asyncio.sleep(1.0)
+    segs = await t.js(JS_FUEL_SEGS)
+    check(f"{L} ?fuel=98 be opcijos – 98 rodomas kaip pasirinktas (nedingsta pasirinkimas)",
+          segs["fuel-seg"] == ["95", "98", "D", "LPG"] and segs["checked"] == "98", f"{segs}")
+    await check_layout(t, f"{L} ?fuel=98")
+    errors(t, f"{L} 98 išjungimas")
+
+
+async def scenario_98_stats_viewport(browser_port: int, base: str, w: int, h: int):
+    print(f"\n=== 98 opcija ir LT statistika (API), ekranas {w}×{h} ===")
+    req = urllib.request.Request(f"http://127.0.0.1:{browser_port}/json/new?about:blank", method="PUT")
+    target = json.load(urllib.request.urlopen(req))
+    ws = await websockets.connect(target["webSocketDebuggerUrl"], max_size=50_000_000)
+    t = Tab(ws)
+    try:
+        for dom in ("Runtime", "Log", "Page", "Network"):
+            await t.call(dom + ".enable")
+        await t.call("Emulation.setDeviceMetricsOverride", {"width": w, "height": h, "deviceScaleFactor": 2, "mobile": True})
+        await t.call("Emulation.setTouchEmulationEnabled", {"enabled": True, "maxTouchPoints": 5})
+        await scenario_98_and_stats(t, base, f"{w}x{h}", "API")
+    finally:
+        await t.close()
+        try:
+            urllib.request.urlopen(f"http://127.0.0.1:{browser_port}/json/close/{target['id']}", timeout=5)
+        except Exception:
+            pass
+
+
 # ----------------------------------------------------------------- scenarijai
 async def scenario_viewport(browser_port: int, base: str, w: int, h: int):
     print(f"\n=== Ekranas {w}×{h} ===")
@@ -270,10 +601,9 @@ async def scenario_viewport(browser_port: int, base: str, w: int, h: int):
               all("noopener" in x["rel"] and x["target"] == "_blank" and x["h"] >= 48 for x in links) and len(links) == 2, f"{links}")
         await t.wait_for("!document.querySelector('#sheet-body .chart-box .skeleton, #sheet-body .chart-box .spinner')", 10)
         await asyncio.sleep(1.0)
-        sheet = await t.js("""(() => { const b = document.getElementById('sheet-body');
-            return { fuels: b.querySelectorAll('.pt-row').length, chart: !!b.querySelector('.chart-box svg, .chart-box canvas'),
-                     note: (b.querySelector('.chart-box') || {}).textContent || '', star: !!document.querySelector('#sheet .fav-btn') }; })()""")
-        check(f"[{vp}] detaliame lange 4 kuro rūšys", sheet["fuels"] == 4, f"{sheet}")
+        sheet = await t.js(JS_SHEET_FUELS)
+        check(f"[{vp}] detaliame lange 95/D/LPG (98 paslėptas, nes opcija išjungta ir 98 kainos nėra)",
+              sheet_fuels_ok(sheet, show98=False), f"{sheet}")
         check(f"[{vp}] istorija: grafikas arba „Kaupiama istorija“", sheet["chart"] or "Kaupiama istorija" in sheet["note"], f"{sheet}")
         no_errors(t, f"[{vp}] detalus langas")
         await check_layout(t, f"[{vp}] detalus langas", nav=False)
@@ -393,6 +723,10 @@ async def run_all(base: str, chrome: str, browser_port: int, profile: str):
                 await scenario_viewport(browser_port, base, w, h)
             except Exception as exc:  # noqa: BLE001
                 check(f"[{w}x{h}] scenarijus baigtas be išimčių", False, f"{type(exc).__name__}: {exc}")
+            try:
+                await scenario_98_stats_viewport(browser_port, base, w, h)
+            except Exception as exc:  # noqa: BLE001
+                check(f"[{w}x{h}] 98/statistikos scenarijus baigtas be išimčių", False, f"{type(exc).__name__}: {exc}")
     finally:
         proc.terminate()
         try:
@@ -418,7 +752,11 @@ def main() -> int:
 
     work = tempfile.mkdtemp(prefix="ks-e2e-", dir=os.environ.get("TMPDIR"))
     log_path = os.path.join(work, "uvicorn.log")
-    env = dict(os.environ, KURO_DB_PATH=args.db, DISABLE_SCHEDULER="1", PYTHONPATH=str(ROOT))
+    # Reali DB nekeičiama: dirbame su kopija, papildyta kelių dienų daily_stats.
+    db_copy = os.path.join(work, "api_e2e.db")
+    info = prepare_db_copy(args.db, db_copy)
+    print(f"DB kopija {db_copy}: daily_stats={info['fuels']} šiandien={info['today']} ({info['today_fuels']})")
+    env = dict(os.environ, KURO_DB_PATH=db_copy, DISABLE_SCHEDULER="1", PYTHONPATH=str(ROOT))
     with open(log_path, "w") as log:
         server = subprocess.Popen([sys.executable, "-m", "uvicorn", "backend.main:app",
                                    "--host", "127.0.0.1", "--port", str(args.port), "--log-level", "warning"],
@@ -427,7 +765,9 @@ def main() -> int:
     try:
         wait_http(base + "/api/status", 30)
         status = json.load(urllib.request.urlopen(base + "/api/status", timeout=5))
-        print(f"Serveris {base} (DB {args.db}): stations={status.get('stations')} prices={status.get('prices')}")
+        print(f"Serveris {base} (DB {db_copy}): stations={status.get('stations')} prices={status.get('prices')}")
+        sd = json.load(urllib.request.urlopen(base + "/api/stats/daily?fuel=D&days=0", timeout=5))
+        check("API /api/stats/daily?fuel=D&days=0 – ≥2 dienos testinėje DB", sd["count"] >= 2 and sd["enough_data"], f"count={sd['count']}")
         asyncio.run(run_all(base, chrome, args.chrome_port, os.path.join(work, "chrome-profile")))
     finally:
         server.terminate()
@@ -436,10 +776,16 @@ def main() -> int:
         except subprocess.TimeoutExpired:
             os.killpg(server.pid, signal.SIGKILL)
 
+    return report(f"uvicorn log: {log_path}")
+
+
+def report(where: str, title: str = "E2E") -> int:
     failed = [r for r in RESULTS if not r[1]]
-    print(f"\nE2E: {len(RESULTS) - len(failed)} praėjo, {len(failed)} nepavyko (uvicorn log: {log_path})")
+    print(f"\n{title}: {len(RESULTS) - len(failed)} praėjo, {len(failed)} nepavyko, {len(XFAILS)} xfail ({where})")
     for name, _, detail in failed:
         print(f"  FAIL {name}: {detail}")
+    for name, reason in XFAILS:
+        print(f"  XFAIL {name}: {reason}")
     return 1 if failed else 0
 
 

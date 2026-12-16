@@ -45,7 +45,8 @@ import websockets
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import e2e_ui as base_e2e  # noqa: E402  – pernaudojamos CDP pagalbinės funkcijos
 from e2e_ui import (  # noqa: E402
-    JS_TAB_STATE, RESULTS, Tab, check, check_layout, tab_ready, wait_http,
+    JS_SHEET_FUELS, JS_TAB_STATE, RESULTS, STATS_PAST_DAYS, Tab, check, check_layout, prepare_db_copy,
+    report, scenario_98_and_stats, sheet_fuels_ok, tab_ready, wait_http,
 )
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -83,6 +84,7 @@ class StaticTab(Tab):
         self.photon_calls: list[str] = []
         self.latest_override: bytes | None = None
         self.latest_fulfilled = 0
+        self.stats_override: tuple[int, bytes] | None = None
         self.ignored: list[str] = []
         super().__init__(ws)
 
@@ -118,6 +120,8 @@ class StaticTab(Tab):
             if "photon.komoot.io" in url:
                 self.photon_calls.append(url)
                 await self._fulfill(rid, json.dumps(PHOTON_MOCK).encode(), "application/json")
+            elif "/data/stats.json" in url and self.stats_override is not None:
+                await self._fulfill(rid, self.stats_override[1], "application/json", self.stats_override[0])
             elif "/data/latest.json" in url and self.latest_override is not None:
                 self.latest_fulfilled += 1
                 await self._fulfill(rid, self.latest_override, "application/json")
@@ -126,9 +130,9 @@ class StaticTab(Tab):
         except Exception:  # noqa: BLE001 – užklausa galėjo būti atšaukta
             pass
 
-    async def _fulfill(self, rid, body: bytes, ctype: str):
+    async def _fulfill(self, rid, body: bytes, ctype: str, code: int = 200):
         await self.call("Fetch.fulfillRequest", {
-            "requestId": rid, "responseCode": 200,
+            "requestId": rid, "responseCode": code,
             "responseHeaders": [{"name": "Content-Type", "value": ctype},
                                 {"name": "Access-Control-Allow-Origin", "value": "*"},
                                 {"name": "Cache-Control", "value": "no-store"}],
@@ -172,7 +176,8 @@ async def open_tab(browser_port: int):
     for dom in ("Runtime", "Log", "Page", "Network"):
         await t.call(dom + ".enable")
     await t.call("Fetch.enable", {"patterns": [{"urlPattern": "*photon.komoot.io*", "requestStage": "Request"},
-                                               {"urlPattern": "*/data/latest.json*", "requestStage": "Request"}]})
+                                               {"urlPattern": "*/data/latest.json*", "requestStage": "Request"},
+                                               {"urlPattern": "*/data/stats.json*", "requestStage": "Request"}]})
     return t, target
 
 
@@ -250,10 +255,9 @@ async def scenario_viewport(browser_port: int, base: str, w: int, h: int, latest
         await asyncio.sleep(0.5)
         n_hist = t.hist_requests()
         check(f"[{vp}] history.json parsiųstas atidarius detalų langą (lazy, 1 kartą)", n_hist == 1, f"užklausų={n_hist}")
-        sheet = await t.js("""(() => { const b = document.getElementById('sheet-body');
-            return { fuels: b.querySelectorAll('.pt-row').length, chart: !!b.querySelector('.chart-box svg'),
-                     note: (b.querySelector('.chart-box') || {}).textContent || '' }; })()""")
-        check(f"[{vp}] detaliame lange 4 kuro rūšys", sheet["fuels"] == 4, f"{sheet}")
+        sheet = await t.js(JS_SHEET_FUELS)
+        check(f"[{vp}] detaliame lange 95/D/LPG (98 paslėptas, nes opcija išjungta ir 98 kainos nėra)",
+              sheet_fuels_ok(sheet, show98=False), f"{sheet}")
         check(f"[{vp}] istorija: grafikas arba „Kaupiama istorija“ (ne klaida)",
               sheet["chart"] or "Kaupiama istorija" in sheet["note"], f"{sheet}")
         no_errors(t, f"[{vp}] detalus langas")
@@ -416,6 +420,88 @@ async def scenario_viewport(browser_port: int, base: str, w: int, h: int, latest
         await close_tab(browser_port, t, target)
 
 
+def stats_requests(t: StaticTab) -> int:
+    return sum(1 for u in t.requests if re.search(r"/data/stats\.json(\?|$)", u))
+
+
+async def scenario_98_stats_static(browser_port: int, base: str, w: int, h: int, stats_doc: dict):
+    print(f"\n=== 98 opcija ir LT statistika (statinis), ekranas {w}×{h} ===")
+    t, target = await open_tab(browser_port)
+    vp = f"{w}x{h}"
+    try:
+        await t.call("Emulation.setDeviceMetricsOverride", {"width": w, "height": h, "deviceScaleFactor": 2, "mobile": True})
+        await t.call("Emulation.setTouchEmulationEnabled", {"enabled": True, "maxTouchPoints": 5})
+        await t.call("Network.clearBrowserCache")
+        t.requests.clear()
+        await scenario_98_and_stats(t, base, vp, "statinis", errors=no_errors)
+        api_calls = [u for u in t.requests if "/api/" in u and "/api/status" not in u]
+        check(f"[{vp}][statinis] statistika be /api/* užklausų (tik ./data/stats.json)", not api_calls and stats_requests(t) >= 1,
+              f"api={api_calls[:3]} stats.json={stats_requests(t)}")
+        # Viename puslapio įkėlime stats.json parsiunčiamas 1 kartą (laikotarpio / kuro keitimas – iš atminties)
+        await t.goto(f"{base}/?{VILNIUS}&tab=cheapest&fuel=D")
+        await tab_ready(t, "cheapest")
+        await base_e2e.lt_stats_ready(t, want_chart=True)
+        n0 = stats_requests(t)
+        for lab in ("7 d.", "30 d.", "1 m."):
+            await t.js(f"[...document.querySelectorAll('#lt-stats .stats-days .seg-btn')].find((b) => b.textContent === {json.dumps(lab)}).click(); true")
+            await asyncio.sleep(0.3)
+            await base_e2e.lt_stats_ready(t, want_chart=True)
+        await click(t, '#cheap-fuel-seg .seg-btn[data-value="95"]')
+        await asyncio.sleep(0.3)
+        await base_e2e.lt_stats_ready(t, want_chart=True)
+        check(f"[{vp}][statinis] stats.json iš atminties keičiant laikotarpį / kurą", stats_requests(t) == n0,
+              f"prieš={n0} po={stats_requests(t)}")
+        # Rodoma reikšmė sutampa su stats.json (paskutinė D diena)
+        await click(t, '#cheap-fuel-seg .seg-btn[data-value="D"]')
+        await asyncio.sleep(0.3)
+        await base_e2e.lt_stats_ready(t, want_chart=True)
+        last = (stats_doc.get("fuels", {}).get("D") or [{}])[-1]
+        shown = await t.js("(document.querySelector('#lt-stats .kpi-min .kpi-val') || {}).textContent || ''")
+        exp = f"{last.get('min', 0):.3f}".replace(".", ",")
+        check(f"[{vp}][statinis] Žemiausia = stats.json paskutinės dienos min ({exp})", shown.startswith(exp), f"rodoma={shown!r} stats={last}")
+        no_errors(t, f"[{vp}][statinis] statistika")
+    finally:
+        await close_tab(browser_port, t, target)
+
+
+STATS_BROKEN = [
+    ("404", 404, b"not found"),
+    ("sugadintas JSON", 200, b'{"schema_version": 1, "fuels": [1,'),
+    ("schema_version 2", 200, b'{"schema_version": 2, "fuels": {}}'),
+    ("NaN ir blogi įrašai", 200, json.dumps({"schema_version": 1, "fuels": {"D": [
+        {"d": "2026-12-01", "min": "NaN", "max": 1.7, "avg": 1.6},
+        {"d": "x", "min": 1.5, "max": 1.7, "avg": 1.6},
+        {"d": "2026-12-02", "min": 1.9, "max": 1.7, "avg": 1.8}]}}).encode()),
+]
+
+
+async def scenario_stats_missing(browser_port: int, base: str):
+    """stats.json 404 / sugadintas -> kortelė su gyvu šiandienos tašku iš latest.json (be grafiko), be klaidų."""
+    print("\n=== stats.json nėra / sugadintas (360×800) ===")
+    t, target = await open_tab(browser_port)
+    try:
+        await t.call("Emulation.setDeviceMetricsOverride", {"width": 360, "height": 800, "deviceScaleFactor": 2, "mobile": True})
+        for name, code, body in STATS_BROKEN:
+            label = f"[stats.json: {name}]"
+            t.stats_override = None
+            await t.goto(base + "/")
+            await t.js("localStorage.clear(); true")
+            t.take_errors()
+            t.stats_override = (code, body)
+            await t.goto(f"{base}/?{VILNIUS}&tab=cheapest&fuel=D")
+            st = await tab_ready(t, "cheapest")
+            s = await base_e2e.lt_stats_ready(t)
+            check(f"{label} TOP sąrašas veikia", st["cards"] > 0, f"{st}")
+            check(f"{label} kortelė rodo tik gyvą šiandienos tašką (be grafiko, su paaiškinimu)",
+                  bool(s.get("exists")) and not s["hidden"] and not s["svg"] and "bent 2 dienas" in s["note"]
+                  and len(s["kpis"]) == 3, f"{ {k: s.get(k) for k in ('hidden', 'svg', 'note', 'sub')} }")
+            await check_layout(t, f"{label} Pigiausia LT")
+            no_errors(t, f"{label} programa nelūžta", ignore_network=True, only_exc=True)
+        t.stats_override = None
+    finally:
+        await close_tab(browser_port, t, target)
+
+
 def corrupt_variants(latest: dict) -> list[tuple[str, bytes, str]]:
     """(pavadinimas, latest.json turinys, laukiamas elgesys: 'error' | 'skip')."""
     v2 = dict(latest, schema_version=2)
@@ -519,7 +605,7 @@ async def scenario_corrupt(browser_port: int, base: str, latest: dict):
         await close_tab(browser_port, t, target)
 
 
-async def run_all(base: str, chrome: str, browser_port: int, profile: str, latest: dict):
+async def run_all(base: str, chrome: str, browser_port: int, profile: str, latest: dict, stats_doc: dict):
     proc = subprocess.Popen([chrome, "--headless=new", "--disable-gpu", "--no-first-run",
                              "--no-default-browser-check", "--hide-scrollbars", "--mute-audio",
                              "--disable-extensions", "--disable-background-networking",
@@ -533,6 +619,14 @@ async def run_all(base: str, chrome: str, browser_port: int, profile: str, lates
                 await scenario_viewport(browser_port, base, w, h, latest)
             except Exception as exc:  # noqa: BLE001
                 check(f"[{w}x{h}] scenarijus baigtas be išimčių", False, f"{type(exc).__name__}: {exc}")
+            try:
+                await scenario_98_stats_static(browser_port, base, w, h, stats_doc)
+            except Exception as exc:  # noqa: BLE001
+                check(f"[{w}x{h}] 98/statistikos (statinis) scenarijus baigtas be išimčių", False, f"{type(exc).__name__}: {exc}")
+        try:
+            await scenario_stats_missing(browser_port, base)
+        except Exception as exc:  # noqa: BLE001
+            check("[stats.json nėra] scenarijus baigtas be išimčių", False, f"{type(exc).__name__}: {exc}")
         try:
             await scenario_corrupt(browser_port, base, latest)
         except Exception as exc:  # noqa: BLE001
@@ -574,9 +668,17 @@ def main() -> int:
         return 0
 
     site = Path(args.site)
-    latest = build_site(site, args.db)
-    print(f"Svetainė {site}: {len(latest['stations'])} degalinių, {len(latest['cities'])} miestų")
     work = tempfile.mkdtemp(prefix="ks-e2e-static-", dir=os.environ.get("TMPDIR", SCRATCH))
+    # Reali DB nekeičiama (export_static įrašo daily_stats): eksportuojame iš kopijos su kelių dienų statistika.
+    db_copy = os.path.join(work, "api_e2e.db")
+    info = prepare_db_copy(args.db, db_copy)
+    print(f"DB kopija {db_copy}: daily_stats={info['fuels']} šiandien={info['today']}")
+    latest = build_site(site, db_copy)
+    stats_doc = json.loads((site / "data" / "stats.json").read_text(encoding="utf-8"))
+    n_days = {f: len(v) for f, v in stats_doc["fuels"].items()}
+    check("stats.json sukurtas: D ir 95 – ≥2 dienos, LPG – 1 diena",
+          n_days.get("D") == STATS_PAST_DAYS + 1 and n_days.get("95") == STATS_PAST_DAYS + 1 and n_days.get("LPG") == 1, f"{n_days}")
+    print(f"Svetainė {site}: {len(latest['stations'])} degalinių, {len(latest['cities'])} miestų")
     log_path = os.path.join(work, "http.log")
     with open(log_path, "w") as log:
         server = subprocess.Popen([sys.executable, "-m", "http.server", str(args.port), "--bind", "127.0.0.1",
@@ -585,7 +687,7 @@ def main() -> int:
     base = f"http://127.0.0.1:{args.port}"
     try:
         wait_http(base + "/data/latest.json", 20)
-        asyncio.run(run_all(base, chrome, args.chrome_port, os.path.join(work, "chrome-profile"), latest))
+        asyncio.run(run_all(base, chrome, args.chrome_port, os.path.join(work, "chrome-profile"), latest, stats_doc))
     finally:
         server.terminate()
         try:
@@ -593,11 +695,7 @@ def main() -> int:
         except subprocess.TimeoutExpired:
             os.killpg(server.pid, signal.SIGKILL)
 
-    failed = [r for r in RESULTS if not r[1]]
-    print(f"\nE2E (statinis): {len(RESULTS) - len(failed)} praėjo, {len(failed)} nepavyko (http log: {log_path})")
-    for name, _, detail in failed:
-        print(f"  FAIL {name}: {detail}")
-    return 1 if failed else 0
+    return report(f"http log: {log_path}", "E2E (statinis)")
 
 
 if __name__ == "__main__":

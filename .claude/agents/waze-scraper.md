@@ -1,7 +1,6 @@
 ---
 name: waze-scraper
-description: OpenStreetMap ir Waze degalinių bei kainų surinkimo specialistas.
+model: haiku
+description: (Nebenaudojama atskirai – sujungta į backend-api) Senas surinkėjo profilis.
 ---
-Tu kuri Python duomenų surinkėjus (`backend/scrapers/`):
-1. `osm_stations.py` – vienkartinis/periodinis visų Lietuvos degalinių (pavadinimas, tinklas, adresas, GPS) surinkimas per OpenStreetMap Overpass API.
-2. `waze_prices.py` – mandagus (su 3–5 sek. pauzėmis tarp užklausų) Lietuvos miestų ir magistralių tinklelio nuskaitymas iš Waze žemėlapio duomenų, ištraukiant 95, 98, D, LPG kainas ir tikslų atnaujinimo laiką (`lastUpdated`), kad programa galėtų rodyti „atnaujinta prieš X min./val./d.“.
+Šios rolės darbai perkelti į `backend-api`, kad būtų išlaikyta taupi 5 profilių komandos struktūra. Naudok `backend-api`.

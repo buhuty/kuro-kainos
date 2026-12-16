@@ -63,6 +63,9 @@ DEFAULT_MIN_PRICED = 100
 MAX_SEED_BYTES = 10 * 1024 * 1024
 MAX_SEED_STATIONS = 20000
 MAX_PRICE = 1000.0
+# Tikėtinos kainos statistikai (suderinta su frontend PRICE_MIN/PRICE_MAX).
+STATS_MIN_PRICE = db.STATS_MIN_PRICE
+STATS_MAX_PRICE = db.STATS_MAX_PRICE
 SEED_TIMEOUT_S = 30.0
 SEED_SOURCE = "seed"
 SEED_RETRIES = 3
@@ -235,6 +238,46 @@ def build_history(conn: sqlite3.Connection, now: datetime, days: int) -> dict:
         add(r["station_id"], r["fuel"], r["recorded_at"], r["price"])
     return {"schema_version": SCHEMA_VERSION, "generated_at": freshness.to_iso(now),
             "days": days, "stations": out}
+
+
+def build_stats(conn: sqlite3.Connection, now: datetime) -> dict:
+    """Kasdienės LT kainų statistikos eksportas (`stats.json`, kompaktiškas formatas)."""
+    fuels: dict[str, list[dict]] = {f: [] for f in db.FUELS}
+    rows = conn.execute(
+        """SELECT date, fuel, min_price, max_price, avg_price, median_price,
+                  min_station_name, min_city, max_station_name, max_city,
+                  station_count, updated_at
+             FROM daily_stats
+            ORDER BY fuel, date ASC"""
+    )
+    for r in rows:
+        f = r["fuel"]
+        if f not in fuels:
+            continue
+        min_p = _valid_price(r["min_price"])
+        max_p = _valid_price(r["max_price"])
+        avg_p = _valid_price(r["avg_price"])
+        if min_p is None or max_p is None or avg_p is None:
+            continue
+        med_p = _valid_price(r["median_price"])
+        fuels[f].append({
+            "d": r["date"],
+            "min": round(min_p, 3),
+            "max": round(max_p, 3),
+            "avg": round(avg_p, 3),
+            "med": round(med_p, 3) if med_p is not None else None,
+            "n": int(r["station_count"] or 0),
+            "min_s": _str(r["min_station_name"], 120),
+            "min_c": _str(r["min_city"], 80),
+            "max_s": _str(r["max_station_name"], 120),
+            "max_c": _str(r["max_city"], 80),
+            "u": r["updated_at"],
+        })
+    return {
+        "schema_version": SCHEMA_VERSION,
+        "generated_at": freshness.to_iso(now),
+        "fuels": fuels,
+    }
 
 
 def dumps(obj: Any) -> bytes:
@@ -527,17 +570,112 @@ def _sync(conn: sqlite3.Connection) -> bool:
     return any(s in ("ok", "partial") for s in statuses)
 
 
+def load_seed_stats(src: str) -> Optional[dict]:
+    """Optional `stats.json` iš seed šaltinio (404 -> None, kita klaida -> SeedError)."""
+    try:
+        doc = _load_one(src, "stats.json")
+    except SeedError as exc:
+        if exc.not_found:
+            log.warning("Seed stats.json nerastas (%s) – kasdienė statistika pradedama kaupti", exc)
+            return None
+        raise
+    _check_schema(doc, "stats.json")
+    if not isinstance(doc.get("fuels"), dict):
+        raise SeedError("stats.json: nėra fuels objekto")
+    return doc
+
+
+def _valid_date(v: Any) -> Optional[str]:
+    if not isinstance(v, str) or len(v) != 10:
+        return None
+    try:
+        dt = datetime.strptime(v, "%Y-%m-%d")
+    except ValueError:
+        return None
+    return v if dt.year >= 2020 else None
+
+
+def _stats_price(v) -> Optional[float]:
+    p = _valid_price(v)
+    return p if p is not None and STATS_MIN_PRICE <= p <= STATS_MAX_PRICE else None
+
+
+def restore_stats(conn: sqlite3.Connection, stats_doc: Optional[dict],
+                  now: Optional[datetime] = None) -> int:
+    """Atkuria `daily_stats` eilutes iš ankstesnio `stats.json` (idempotentiška)."""
+    if not stats_doc or not isinstance(stats_doc.get("fuels"), dict):
+        return 0
+    now = now or freshness.utcnow()
+    today = db.local_date_str(now)
+    now_iso = db.utcnow_iso()
+    added = 0
+    try:
+        for fuel, items in stats_doc["fuels"].items():
+            if fuel not in db.FUELS or not isinstance(items, list):
+                continue
+            for it in items[:4000]:
+                if not isinstance(it, dict):
+                    continue
+                day = _valid_date(it.get("d"))
+                if day is None or day > today:
+                    continue
+                min_p = _stats_price(it.get("min"))
+                max_p = _stats_price(it.get("max"))
+                avg_p = _stats_price(it.get("avg"))
+                if min_p is None or max_p is None or avg_p is None or not (min_p <= avg_p <= max_p):
+                    continue
+                med_p = _stats_price(it.get("med"))
+                if med_p is not None and not (min_p <= med_p <= max_p):
+                    continue
+                n = it.get("n")
+                n = int(n) if isinstance(n, int) and not isinstance(n, bool) and 0 <= n <= MAX_SEED_STATIONS else 0
+                upd = _seed_time(it.get("u"), now) or now_iso
+                cur = conn.execute(
+                    """INSERT OR IGNORE INTO daily_stats (
+                           date, fuel, min_price, max_price, avg_price, median_price,
+                           min_station_id, min_station_name, min_city,
+                           max_station_id, max_station_name, max_city,
+                           station_count, updated_at
+                       ) VALUES (?, ?, ?, ?, ?, ?, NULL, ?, ?, NULL, ?, ?, ?, ?)""",
+                    (
+                        day, fuel, round(min_p, 3), round(max_p, 3), round(avg_p, 3),
+                        round(med_p, 3) if med_p is not None else None,
+                        _str(it.get("min_s"), 120), _str(it.get("min_c"), 80),
+                        _str(it.get("max_s"), 120), _str(it.get("max_c"), 80),
+                        n, upd,
+                    ),
+                )
+                added += cur.rowcount
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    return added
+
+
 def export(conn: sqlite3.Connection, out_dir: str, history_days: int = DEFAULT_HISTORY_DAYS,
            sync_ok: Optional[bool] = None, now: Optional[datetime] = None,
            seed_ok: Optional[bool] = None, history_restored: bool = False) -> dict[str, dict]:
     now = now or freshness.utcnow()
+    fresh_sync = sync_ok is True   # šio paleidimo ENA sinchronizavimas pavyko
     if sync_ok is None:
         sync_ok = last_price_attempt_ok(conn)
+    # Naują dienos eilutę rašome TIK po sėkmingo šio paleidimo sinchronizavimo (ne iš senų kainų).
+    if fresh_sync:
+        try:
+            db.record_daily_stats(conn, now=now)
+        except Exception as exc:  # noqa: BLE001
+            log.warning("Nepavyko atnaujinti daily_stats eksporto metu: %s", exc)
     latest = build_latest(conn, now, sync_ok)
     latest["seed_ok"] = seed_ok
     latest["history_restored"] = bool(history_restored)
     history = build_history(conn, now, history_days)
-    files = {"history.json": dumps(history), "latest.json": dumps(latest)}
+    stats = build_stats(conn, now)
+    files = {
+        "history.json": dumps(history),
+        "stats.json": dumps(stats),
+        "latest.json": dumps(latest),
+    }
     sizes = write_files_atomic(out_dir, files)
     for name, sz in sizes.items():
         log.info("Įrašyta %s: %.1f KB (gzip %.1f KB)", os.path.join(out_dir, name),
@@ -559,7 +697,9 @@ def run(out_dir: str, db_path: Optional[str] = None, sync: bool = False,
             seed_ok = False
             try:
                 latest, history = load_seed(seed_from)
+                stats_seed = load_seed_stats(seed_from)
                 st = apply_seed(conn, latest, history)  # klaidos atveju – rollback
+                st["daily_stats"] = restore_stats(conn, stats_seed)
                 seeded = st["stations"] > 0
                 seed_ok = True
                 history_restored = history is not None
@@ -588,7 +728,7 @@ def run(out_dir: str, db_path: Optional[str] = None, sync: bool = False,
             log.warning("Sinchronizacija nepavyko – eksportuojami %s duomenys "
                         "(sync_ok=false, last_successful_sync=%s)",
                         "seed'o" if seeded else "esami DB", last_successful_sync(conn))
-        export(conn, out_dir, history_days, sync_ok, seed_ok=seed_ok,
+        export(conn, out_dir, history_days, bool(sync_ok) if sync_ok is not None else None, seed_ok=seed_ok,
                history_restored=history_restored)
         log.info("Eksportuota: %d degalinių su kainomis", priced)
         return EXIT_OK

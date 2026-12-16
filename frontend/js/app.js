@@ -14,17 +14,18 @@
 
   const state = {
     tab: pick(store.get('tab', 'nearby'), TABS, 'nearby'),
-    fuel: pick(store.get('fuel', 'D'), cfg.FUELS, 'D'),
+    fuel: pick(store.get('fuel', 'D'), cfg.activeFuels(), 'D'),
     radius: pick(store.get('radius', 5), cfg.RADII, 5),
     sort: pick(store.get('sort', 'price'), cfg.SORTS.map((s) => s.id), 'price'),
     cheapAge: pick(store.get('cheapAge', 3), cfg.AGES.map((a) => a.id), 3),
     cheapCity: typeof store.get('cheapCity', '') === 'string' ? store.get('cheapCity', '').slice(0, 60) : '',
+    statsDays: pick(store.get('statsDays', 30), cfg.STATS_DAYS.map((d) => d.id), 30),
     histDays: pick(store.get('histDays', 7), [7, 30], 7),
     theme: pick(store.get('theme', 'auto'), ['auto', 'light', 'dark'], 'auto'),
     loc: validLoc(store.get('loc', null)),
   };
   const dirty = { nearby: true, map: true, cheapest: true, favorites: true };
-  const seq = { nearby: 0, map: 0, cheapest: 0, favorites: 0, geo: 0, hist: 0 };
+  const seq = { nearby: 0, map: 0, cheapest: 0, stats: 0, favorites: 0, geo: 0, hist: 0 };
   const scrollPos = {};
   const segs = {};
   let hiddenAt = null;
@@ -110,7 +111,31 @@
   }
 
   /* ------------------------------------------------------- Kuro pasirinkimas */
-  const FUEL_OPTS = cfg.FUELS.map((f) => ({ id: f, label: f, aria: fmt.fuelName(f) }));
+  function fuelOpts() {
+    const fuels = cfg.activeFuels();
+    if (state.fuel === '98' && fuels.indexOf('98') === -1) fuels.splice(1, 0, '98');
+    return fuels.map((f) => ({ id: f, label: f, aria: fmt.fuelName(f) }));
+  }
+
+  function buildFuelSegs() {
+    const opts = fuelOpts();
+    segs.fuel = ui.segmented($('fuel-seg'), opts, state.fuel, setFuel);
+    segs.mapFuel = ui.segmented($('map-fuel-seg'), opts, state.fuel, setFuel);
+    segs.cheapFuel = ui.segmented($('cheap-fuel-seg'), opts, state.fuel, setFuel);
+    segs.favFuel = ui.segmented($('fav-fuel-seg'), opts, state.fuel, setFuel);
+  }
+
+  function setShow98(enabled) {
+    cfg.setShowFuel98(enabled);
+    if (!enabled && state.fuel === '98') {
+      state.fuel = 'D';
+      store.set('fuel', 'D');
+      markAllDirty();
+    }
+    buildFuelSegs();
+    toast(enabled ? '98 benzinas įjungtas kaip papildoma opcija' : '98 benzinas paslėptas');
+    if (state.tab === 'map') loadMap(false); else loaders[state.tab]();
+  }
 
   function setFuel(f) {
     if (state.fuel === f) return;
@@ -545,12 +570,95 @@
     sel.value = state.cheapCity;
   }
 
+  function statsWhere(station, city) {
+    return [city, station].filter(Boolean).join(' · ') || 'Lietuva';
+  }
+
+  async function loadDailyStats() {
+    const box = $('lt-stats');
+    if (!box) return;
+    clear(box);
+    if (state.fuel === '98') {
+      box.hidden = true;
+      return;
+    }
+    box.hidden = false;
+    const my = ++seq.stats;
+    box.appendChild(el('div', { class: 'sk sk-title', attrs: { 'aria-hidden': 'true' } }));
+    try {
+      const r = await KS.api.dailyStats(state.fuel, state.statsDays);
+      if (my !== seq.stats) return;
+      const d = r.data;
+      clear(box);
+      const latest = d && d.latest;
+      if (!latest) {
+        box.hidden = true;
+        return;
+      }
+
+      const periodSeg = el('div', { class: 'seg seg-sm stats-days', attrs: { role: 'radiogroup', 'aria-label': 'Statistikos laikotarpis' } });
+      ui.segmented(periodSeg, cfg.STATS_DAYS, state.statsDays, (v) => {
+        state.statsDays = v;
+        store.set('statsDays', v);
+        loadDailyStats();
+      });
+
+      const head = el('div', { class: 'stats-head' },
+        el('div', { class: 'stats-titles' },
+          el('h3', { class: 'stats-title', text: 'Lietuvos statistika · ' + fmt.fuelShort(state.fuel) }),
+          el('span', { class: 'stats-sub', text: latest.date + ' · ' + fmt.count(latest.station_count || 0, 'degalinė', 'degalinės', 'degalinių') })),
+        periodSeg);
+
+      const kpis = el('div', { class: 'stats-kpis' },
+        el('div', { class: 'stats-kpi kpi-min' },
+          el('span', { class: 'kpi-label', text: 'Žemiausia' }),
+          el('strong', { class: 'kpi-val', text: fmt.price(latest.min_price) }),
+          el('span', { class: 'kpi-meta', text: statsWhere(latest.min_station, latest.min_city) })),
+        el('div', { class: 'stats-kpi kpi-avg' },
+          el('span', { class: 'kpi-label', text: 'Vidurkis' }),
+          el('strong', { class: 'kpi-val', text: fmt.price(latest.avg_price) }),
+          el('span', { class: 'kpi-meta', text: latest.median_price ? 'mediana ' + fmt.price(latest.median_price) : 'Lietuva' })),
+        el('div', { class: 'stats-kpi kpi-max' },
+          el('span', { class: 'kpi-label', text: 'Aukščiausia' }),
+          el('strong', { class: 'kpi-val', text: fmt.price(latest.max_price) }),
+          el('span', { class: 'kpi-meta', text: statsWhere(latest.max_station, latest.max_city) })));
+
+      const spread = fmt.num(latest.spread);
+      const spreadRow = spread !== null && spread > 0 ? el('p', {
+        class: 'stats-spread',
+        text: 'Skirtumas šiandien: ' + Math.round(spread * 100) + ' ct/l (' + fmt.price(spread) + ')',
+      }) : null;
+
+      box.append(head, kpis, spreadRow);
+
+      const chart = d.enough_data ? ui.dailyStatsChart(d) : null;
+      if (chart) {
+        box.appendChild(chart);
+        box.appendChild(el('div', { class: 'stats-legend' },
+          el('span', { class: 'st-lg st-lg-min' }, el('i', { attrs: { 'aria-hidden': 'true' } }), 'Žemiausia'),
+          el('span', { class: 'st-lg st-lg-avg' }, el('i', { attrs: { 'aria-hidden': 'true' } }), 'Vidurkis'),
+          el('span', { class: 'st-lg st-lg-max' }, el('i', { attrs: { 'aria-hidden': 'true' } }), 'Aukščiausia'),
+          el('span', { class: 'st-lg-days', text: fmt.count(d.count, 'diena', 'dienos', 'dienų') })));
+      } else {
+        box.appendChild(el('p', {
+          class: 'stats-note',
+          text: 'Kasdienė min / vid. / maks. statistika pradėta kaupti šiandien – kainų kreivė atsiras sukauptus bent 2 dienas.',
+        }));
+      }
+    } catch (e) {
+      if (my !== seq.stats) return;
+      clear(box);
+      box.hidden = true;
+    }
+  }
+
   async function loadCheapest() {
     dirty.cheapest = false;
     const list = $('cheapest-list');
     const summary = $('cheapest-summary');
     clear(list);
     clear(summary);
+    loadDailyStats();
     if (state.fuel === '98') {
       list.appendChild(fuel98Block());
       return;
@@ -631,7 +739,7 @@
 
   /* ------------------------------------------------------- Detalus langas */
   function openStation(s) {
-    const fuels = cfg.FUELS;
+    const fuels = cfg.showFuel98 || fmt.priceOf(s, '98') ? cfg.FUELS : ['95', 'D', 'LPG'];
     const priced = fuels.filter((f) => fmt.priceOf(s, f));
     let histFuel = priced.indexOf(state.fuel) !== -1 ? state.fuel : (priced[0] || state.fuel);
     const dist = distanceTo(s);
@@ -849,6 +957,10 @@
     ui.segmented(themeSeg, [{ id: 'auto', label: 'Auto' }, { id: 'light', label: 'Šviesus' }, { id: 'dark', label: 'Tamsus' }], state.theme,
       (v) => applyTheme(v, true));
 
+    const fuel98Seg = el('div', { class: 'seg seg-sm', attrs: { role: 'radiogroup', 'aria-label': '98 benzino rodymas' } });
+    ui.segmented(fuel98Seg, [{ id: 'off', label: 'Paslėptas' }, { id: 'on', label: 'Rodomas' }], cfg.showFuel98 ? 'on' : 'off',
+      (v) => setShow98(v === 'on'));
+
     const clearBtn = el('button', {
       class: 'btn btn-secondary', text: 'Išvalyti išsaugotus duomenis', attrs: { type: 'button' },
       on: {
@@ -871,6 +983,9 @@
       resetBtn,
       el('h3', { class: 'section-title', text: 'Spalvų režimas' }),
       themeSeg,
+      el('h3', { class: 'section-title', text: 'Kuro rūšys · 98 benzinas (opcija)' }),
+      el('p', { class: 'field-help', text: 'ENA šaltinis 98 benzino kainų neteikia, todėl pagal nutylėjimą jis paslėptas.' }),
+      fuel98Seg,
       el('h3', { class: 'section-title', text: 'Duomenys' }),
       el('p', { class: 'field-help', text: 'Praradus ryšį kelyje rodomi paskutiniai išsaugoti duomenys (HTTPS režime – visos Lietuvos degalinės).' }),
       clearBtn,
@@ -994,10 +1109,7 @@
     if (params.fuel) state.fuel = params.fuel;
     if (params.loc) state.loc = validLoc(params.loc);
 
-    segs.fuel = ui.segmented($('fuel-seg'), FUEL_OPTS, state.fuel, setFuel);
-    segs.mapFuel = ui.segmented($('map-fuel-seg'), FUEL_OPTS, state.fuel, setFuel);
-    segs.cheapFuel = ui.segmented($('cheap-fuel-seg'), FUEL_OPTS, state.fuel, setFuel);
-    segs.favFuel = ui.segmented($('fav-fuel-seg'), FUEL_OPTS, state.fuel, setFuel);
+    buildFuelSegs();
     segs.radius = ui.segmented($('radius-seg'), cfg.RADII.map((r) => ({ id: r, label: r + ' km' })), state.radius, setRadius);
     segs.sort = ui.segmented($('sort-seg'), cfg.SORTS, state.sort, (v) => {
       state.sort = v;

@@ -617,6 +617,54 @@ h1, h2, h3, p { margin: 0; }
 .lg-solid, .lg-dash { display: inline-block; width: 18px; height: 0; border-top: 2.5px solid var(--primary); }
 .lg-dash { border-top-style: dashed; }
 
+/* ------------------------------------------------ Lietuvos statistika */
+.stats-card {
+  background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+  box-shadow: var(--shadow); padding: 12px; display: grid; gap: 10px;
+}
+.stats-card[hidden] { display: none; }
+.stats-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.stats-titles { display: grid; gap: 1px; min-width: 0; }
+.stats-title { font-size: .98rem; font-weight: 800; }
+.stats-sub { font-size: .82rem; color: var(--muted); }
+.stats-days { width: 100%; flex: 1 1 100%; min-width: 0; }
+.stats-days .seg-btn { min-width: 48px; padding: 6px 2px; }
+.stats-kpis { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.stats-kpi {
+  background: var(--bg); border: 1px solid var(--border); border-radius: 10px;
+  padding: 8px 6px; display: grid; gap: 2px; text-align: center; min-width: 0;
+}
+.kpi-label { font-size: .74rem; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .02em;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (max-width: 370px) { .kpi-label { font-size: .68rem; letter-spacing: 0; } .stats-kpi { padding: 8px 4px; } }
+.kpi-val { font-size: 1.04rem; font-weight: 800; font-variant-numeric: tabular-nums; }
+.kpi-meta { font-size: .74rem; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.kpi-min .kpi-val { color: var(--down); }
+.kpi-avg .kpi-val { color: var(--primary); }
+.kpi-max .kpi-val { color: var(--up); }
+.stats-spread {
+  font-size: .85rem; font-weight: 600; color: var(--muted); text-align: center;
+  background: var(--surface-2); border-radius: 8px; padding: 5px 8px;
+}
+.stats-band { fill: var(--primary); opacity: .10; }
+.stats-min { stroke: var(--down); stroke-width: 2.2; }
+.stats-avg { stroke: var(--primary); stroke-width: 2.5; }
+.stats-max { stroke: var(--up); stroke-width: 2.2; }
+.stats-dot-min { fill: var(--surface); stroke: var(--down); stroke-width: 2; }
+.stats-dot-avg { fill: var(--surface); stroke: var(--primary); stroke-width: 2; }
+.stats-dot-max { fill: var(--surface); stroke: var(--up); stroke-width: 2; }
+.stats-legend {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px;
+  font-size: .8rem; color: var(--muted);
+}
+.st-lg { display: inline-flex; align-items: center; gap: 5px; font-weight: 600; }
+.st-lg i { display: inline-block; width: 12px; height: 3px; border-radius: 2px; }
+.st-lg-min i { background: var(--down); }
+.st-lg-avg i { background: var(--primary); }
+.st-lg-max i { background: var(--up); }
+.st-lg-days { margin-left: auto; }
+.stats-note { font-size: .83rem; color: var(--muted); text-align: center; }
+
 /* ---------------------------------------------------------- Nustatymai */
 .settings-form { display: grid; gap: 8px; }
 .field-label { font-weight: 700; }

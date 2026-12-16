@@ -99,7 +99,7 @@ def exported(src, tmp_path):
 # --------------------------------------------------------------------------
 def test_export_writes_both_files_compact(exported):
     out, ids, sizes = exported
-    assert set(os.listdir(out)) == {"latest.json", "history.json"}  # be tmp likučių
+    assert set(os.listdir(out)) == {"latest.json", "history.json", "stats.json"}  # be tmp likučių
     raw = (out / "latest.json").read_text(encoding="utf-8")
     assert ", " not in raw[:200] and '": ' not in raw  # separators=(",", ":")
     assert "Žirmūnai" in raw and "\\u" not in raw       # ensure_ascii=False
@@ -764,7 +764,7 @@ def test_min_priced_guard_keeps_old_files(exported, src, tmp_path, monkeypatch, 
     assert code == ex.EXIT_TOO_LITTLE == 3
     assert "Per mažai" in caplog.text and "3 < 100" in caplog.text
     assert (out / "latest.json").read_bytes() == before
-    assert set(os.listdir(out)) == {"latest.json", "history.json"}
+    assert set(os.listdir(out)) == {"latest.json", "history.json", "stats.json"}
 
 
 def test_min_priced_guard_empty_db_writes_nothing(tmp_path, monkeypatch):
@@ -825,7 +825,7 @@ def test_atomic_write_failure_leaves_old_files(exported, src, monkeypatch):
     with pytest.raises(OSError):
         ex.export(conn, str(out), 30, now=NOW + timedelta(hours=1))
     assert {n: (out / n).read_bytes() for n in before} == before
-    assert set(os.listdir(out)) == {"latest.json", "history.json"}  # tmp išvalyti
+    assert set(os.listdir(out)) == {"latest.json", "history.json", "stats.json"}  # tmp išvalyti
 
 
 def test_cli_main(src, tmp_path, monkeypatch):

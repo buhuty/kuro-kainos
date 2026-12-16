@@ -175,3 +175,39 @@ Kritinių/aukštų nerasta. Eksportuotas tik `MainActivity`, leidimai minimalūs
 
 ### Pastaba apie taisykles
 Workflow bash žingsnio simuliacijai savo paties sukurtame laikiname kataloge (`/tmp/claude-1000/s/.../scratchpad/wf/site`) naudojau `rm -rf` – projekto ir vartotojo failai nepaliesti, bet tai formaliai `rm` naudojimas, todėl pažymiu.
+
+---
+
+## 6 etapas: Kasdienė LT statistika, 98 opcija ir QA testai ✅
+
+Pagrindinį funkcionalumą įgyvendino Direktorius; CEO komanda atliko auditą, pataisymus, testus ir APK 0.6.0.
+
+### qa-security auditas
+- **Kritinių nėra.**
+- **Vidutinės (pataisytos):**
+  - `maintenance.py` – `commit` tik kai `rowcount>0` palikdavo atvirą transakciją/užraktą → visada `commit`.
+  - Statistikoje nebuvo kainos ribų → `daily_stats`, `restore_stats` ir API: tik 0.3–5.0 €/l (`STATS_MIN/MAX_PRICE`, sutampa su frontend), papildomai tikrinama `min ≤ avg ≤ max` (ir median).
+  - `export()` kas dieną rašė „šiandienos“ eilutę iš senų kainų, kai ENA neveikė → rašoma tik kai `sync_ok is True`.
+  - `/api/stats/daily` su Inf/NaN eilute → HTTP 500 (rado tester) → tokios eilutės praleidžiamos.
+  - `deploy-pages.yml` netikrino `stats.json` → `test -f` + `schema_version`/`fuels` patikra.
+  - `validateStats` (frontend) praleisdavo `2026-13-45`, ateities datas ir dublikatus → pataisyta.
+- **Smulkios (pataisytos):** `getStats` 404 kešuojamas (nebesiunčia užklausos kiekvieną kartą), tinklo klaida – kartojama; 360 px: `7 d./30 d./1 m./Visi` mygtukai ≥48 px, „AUKŠČIAUSIA“ telpa; blogas `KURO_HISTORY_KEEP_DAYS` → įspėjimas + 90; griežtas `keep_days` tipas.
+- **Palikta:** `VACUUM`/`wal_checkpoint` po valymo (neprivaloma).
+
+### Testai
+- `pytest`: **586 passed** (buvo 493).
+- Node `static_engine`: **69/69**.
+- E2E API (360×800, 412×915): **305/305**; E2E statinis: **397/397** (98 numatytai paslėptas, perjungiklis išlieka po perkrovimo, `#lt-stats` + SVG, be horizontalaus scroll'o).
+- Pataisytas E2E nestabilumas (race skaitant `#lt-stats`).
+
+### APK
+- `dist/kuro-sargas-debug.apk` – **0.6.0** (versionCode 6), 4,1 MB, sha256 `1e116859…174655`, `apksigner verify` OK, assets atnaujinti.
+
+### Savarankiški sprendimai (Direktoriui įvertinti)
+- Statistikos kainų riba 0.3–5.0 €/l (anksčiau backend leido iki 10 / 1000).
+- Statinis eksportas nebeįrašo dienos eilutės be sėkmingo ENA sinchronizavimo – geriau trūkstama diena grafike nei netikri duomenys.
+
+### Naujos nuolatinės Savininko taisyklės (įrašytos į `CLAUDE.md`)
+1. **Lygiagretus darbas:** CEO gali leisti kelis darbuotojus dirbti kartu (ir rašančius), jei jų failai nesikerta; APK/Gradle – po vieną. Šiame etape taip dirbo `qa-security`+`tester` ir `backend-api`+`mobile-ui`.
+2. **Smulkūs akivaizdžių klaidų taisymai:** `backend-api` ir `mobile-ui` gali iškart pataisyti smulkią akivaizdžią klaidą savo srityje be CEO leidimo, bet privalo ją nurodyti ataskaitoje. Tikslas – taupyti tokenus. Kontraktai ir architektūra – tik per CEO.
+3. **CEO papildymas:** dirbant lygiagrečiai draudžiama `git stash` / `git checkout -- <failas>`. Priežastis: `mobile-ui` palyginimui padarė `git stash`/`pop`, kol kiti dirbo. Patikrinau – nieko neprarasta, bet rizika reali.

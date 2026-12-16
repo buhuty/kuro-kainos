@@ -487,9 +487,74 @@
     return root;
   }
 
+  /** Kasdienės LT statistikos grafikas (žemiausia / vidurkis / aukščiausia kaina). */
+  function dailyStatsChart(data) {
+    const pts = (Array.isArray(data && data.points) ? data.points : [])
+      .map((p) => ({
+        date: typeof p.date === 'string' ? p.date : '',
+        min: fmt.num(p.min_price),
+        avg: fmt.num(p.avg_price),
+        max: fmt.num(p.max_price),
+      }))
+      .filter((p) => p.date && p.min !== null && p.avg !== null && p.max !== null);
+    if (pts.length < 2) return null;
+
+    const W = 340;
+    const H = 176;
+    const L = 8;
+    const R = 8;
+    const T = 22;
+    const B = 26;
+    const allMin = Math.min(...pts.map((p) => p.min));
+    const allMax = Math.max(...pts.map((p) => p.max));
+    const span = allMax - allMin;
+    const pad = span < 0.02 ? 0.02 : span * 0.14;
+    const lo = allMin - pad;
+    const hi = allMax + pad;
+    const x = (i) => L + (i / (pts.length - 1)) * (W - L - R);
+    const y = (v) => T + (1 - (v - lo) / (hi - lo)) * (H - T - B);
+    const r = (v) => Math.round(v * 10) / 10;
+
+    const pathOf = (key) => pts.map((p, i) => (i === 0 ? 'M' : 'L') + r(x(i)) + ' ' + r(y(p[key]))).join(' ');
+    const bandTop = pts.map((p, i) => (i === 0 ? 'M' : 'L') + r(x(i)) + ' ' + r(y(p.max))).join(' ');
+    const bandBot = pts.slice().reverse().map((p, i) => 'L' + r(x(pts.length - 1 - i)) + ' ' + r(y(p.min))).join(' ');
+    const bandD = bandTop + ' ' + bandBot + ' Z';
+
+    const label = 'Lietuvos dienos kainų statistika (' + pts.length + ' d.): žemiausia ' +
+      fmt.price(allMin) + ', aukščiausia ' + fmt.price(allMax);
+    const root = svg('svg', { viewBox: '0 0 ' + W + ' ' + H, class: 'chart stats-chart', role: 'img', 'aria-label': label });
+    root.appendChild(svg('title', null, label));
+
+    const yMax = y(allMax);
+    const yMin = y(allMin);
+    root.appendChild(svg('line', { x1: L, x2: W - R, y1: r(yMax), y2: r(yMax), class: 'chart-grid' }));
+    if (Math.abs(yMin - yMax) > 2) root.appendChild(svg('line', { x1: L, x2: W - R, y1: r(yMin), y2: r(yMin), class: 'chart-grid' }));
+    root.appendChild(svg('text', { x: W - R, y: r(yMax - 6), 'text-anchor': 'end', class: 'chart-label' }, 'maks. ' + fmt.price(allMax)));
+    if (Math.abs(yMin - yMax) > 2) {
+      root.appendChild(svg('text', { x: W - R, y: r(Math.min(yMin + 14, H - B + 12)), 'text-anchor': 'end', class: 'chart-label' }, 'min. ' + fmt.price(allMin)));
+    }
+    root.appendChild(svg('path', { d: bandD, class: 'stats-band' }));
+    root.appendChild(svg('path', { d: pathOf('max'), class: 'chart-line stats-max' }));
+    root.appendChild(svg('path', { d: pathOf('avg'), class: 'chart-line stats-avg' }));
+    root.appendChild(svg('path', { d: pathOf('min'), class: 'chart-line stats-min' }));
+
+    if (pts.length <= 31) {
+      const last = pts.length - 1;
+      [0, last].forEach((idx) => {
+        root.appendChild(svg('circle', { cx: r(x(idx)), cy: r(y(pts[idx].min)), r: 3, class: 'stats-dot-min' }));
+        root.appendChild(svg('circle', { cx: r(x(idx)), cy: r(y(pts[idx].avg)), r: 3, class: 'stats-dot-avg' }));
+        root.appendChild(svg('circle', { cx: r(x(idx)), cy: r(y(pts[idx].max)), r: 3, class: 'stats-dot-max' }));
+      });
+    }
+    root.appendChild(svg('line', { x1: L, x2: W - R, y1: H - B + 4, y2: H - B + 4, class: 'chart-axis' }));
+    root.appendChild(svg('text', { x: L, y: H - 6, class: 'chart-label' }, pts[0].date));
+    root.appendChild(svg('text', { x: W - R, y: H - 6, 'text-anchor': 'end', class: 'chart-label' }, pts[pts.length - 1].date));
+    return root;
+  }
+
   KS.ui = {
     el, svg, clear, $, icon, favs, favButton, segmented, freshBadge, diffBadge, stationCard,
     skeletonList, errorState, emptyState, no98Note, toast, openSheet, closeSheet, initSheet,
-    priceChart, get sheetOpen() { return sheet.open; },
+    priceChart, dailyStatsChart, get sheetOpen() { return sheet.open; },
   };
 })();

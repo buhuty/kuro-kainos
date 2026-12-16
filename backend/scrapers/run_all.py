@@ -107,6 +107,25 @@ def sync_all(conn: sqlite3.Connection, regions=None, sources=None) -> dict[str, 
         except Exception as exc:  # noqa: BLE001
             log.error("Kainų šaltinis %s nepavyko: %s", name, exc)
             result["prices"][name] = {"status": "error", "error": str(exc)}
+    # Kasdienė LT statistika (tik pilnam LT sinchronizavimui, kad regioninis testas neiškreiptų LT min/max).
+    if not regions:
+        try:
+            stats = db.record_daily_stats(conn)
+            result["daily_stats"] = {f: {"min": v["min_price"], "avg": v["avg_price"], "max": v["max_price"], "n": v["station_count"]} for f, v in stats.items()}
+        except Exception as exc:  # noqa: BLE001
+            log.error("Nepavyko užfiksuoti daily_stats: %s", exc)
+        try:
+            from backend import maintenance
+            try:
+                keep = int(os.environ.get("KURO_HISTORY_KEEP_DAYS", maintenance.DEFAULT_HISTORY_KEEP_DAYS))
+            except ValueError:
+                keep = maintenance.DEFAULT_HISTORY_KEEP_DAYS
+                log.warning("Netinkama KURO_HISTORY_KEEP_DAYS reikšmė – naudojama numatytoji %d", keep)
+            pruned = maintenance.prune_old_history(conn, keep_days=max(30, keep))
+            if pruned:
+                log.info("Išvalyta senų price_history įrašų (> %d d.): %d", max(30, keep), pruned)
+        except Exception as exc:  # noqa: BLE001
+            log.error("Nepavyko išvalyti senos price_history: %s", exc)
     return result
 
 

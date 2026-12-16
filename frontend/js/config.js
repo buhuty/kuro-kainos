@@ -107,7 +107,7 @@
     if (u.protocol === 'http:' && !isLocalHost(u.hostname)) {
       return { ok: false, error: 'Viešiems adresams reikia https://. http:// leidžiamas tik vietiniam tinklui (192.168.x.x, localhost).' };
     }
-    let path = u.pathname.replace(/\/(latest|history)\.json$/i, '/');
+    let path = u.pathname.replace(/\/(latest|history|stats)\.json$/i, '/');
     if (!path.endsWith('/')) path += '/';
     return { ok: true, value: u.origin + path };
   }
@@ -213,7 +213,7 @@
   KS.store = store;
   KS.ApiError = ApiError;
   KS.config = {
-    VERSION: '0.5.0',
+    VERSION: '0.6.0',
     REQUEST_TIMEOUT_MS: 10000,
     GEO_TIMEOUT_MS: 10000,
     STATIC_REFRESH_MS: 30 * 60 * 1000,
@@ -236,6 +236,15 @@
     normalizeDataBase,
     isLocalHost,
     FUELS: ['95', '98', 'D', 'LPG'],
+    get showFuel98() { return store.get('show98', false) === true; },
+    setShowFuel98(v) { store.set('show98', !!v); },
+    activeFuels() { return this.showFuel98 ? this.FUELS.slice() : ['95', 'D', 'LPG']; },
+    STATS_DAYS: [
+      { id: 7, label: '7 d.' },
+      { id: 30, label: '30 d.' },
+      { id: 365, label: '1 m.' },
+      { id: 0, label: 'Visi' },
+    ],
     RADII: [3, 5, 10, 25],
     SORTS: [
       { id: 'price', label: 'Pigiausios' },

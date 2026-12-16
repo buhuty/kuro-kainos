@@ -88,6 +88,25 @@ CREATE TABLE IF NOT EXISTS sync_log (
 );
 CREATE INDEX IF NOT EXISTS idx_sync_log_job_started ON sync_log (job, started_at);
 CREATE INDEX IF NOT EXISTS idx_sync_log_started     ON sync_log (started_at);
+
+CREATE TABLE IF NOT EXISTS daily_stats (
+    date              TEXT NOT NULL,
+    fuel              TEXT NOT NULL CHECK (fuel IN ('95', '98', 'D', 'LPG')),
+    min_price         REAL NOT NULL CHECK (min_price > 0),
+    max_price         REAL NOT NULL CHECK (max_price > 0),
+    avg_price         REAL NOT NULL CHECK (avg_price > 0),
+    median_price      REAL,
+    min_station_id    INTEGER REFERENCES stations (id),
+    min_station_name  TEXT,
+    min_city          TEXT,
+    max_station_id    INTEGER REFERENCES stations (id),
+    max_station_name  TEXT,
+    max_city          TEXT,
+    station_count     INTEGER NOT NULL DEFAULT 0,
+    updated_at        TEXT NOT NULL,
+    PRIMARY KEY (date, fuel)
+) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS idx_daily_stats_fuel_date ON daily_stats (fuel, date);
 """
 
 
@@ -437,4 +456,143 @@ def safe_log_sync(conn: sqlite3.Connection, *args, **kwargs) -> Optional[int]:
         return None
 
 
-__all__.append("safe_log_sync")
+# --------------------------------------------------------------------------
+# Kasdienė Lietuvos statistika ir senos detalios istorijos valymas
+# --------------------------------------------------------------------------
+# Tikėtinos kainos (EUR/l) – suderinta su frontend PRICE_MIN/PRICE_MAX (static_engine.js).
+STATS_MIN_PRICE = 0.3
+STATS_MAX_PRICE = 5.0
+DEFAULT_HISTORY_KEEP_DAYS = 90
+
+
+def local_date_str(now: Optional[datetime] = None) -> str:
+    """Lietuvos (Europe/Vilnius) kalendorinė diena YYYY-MM-DD (fallback – UTC)."""
+    dt = now or datetime.now(timezone.utc)
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    try:
+        from zoneinfo import ZoneInfo
+        dt = dt.astimezone(ZoneInfo("Europe/Vilnius"))
+    except Exception:  # noqa: BLE001
+        dt = dt.astimezone(timezone.utc)
+    return dt.strftime("%Y-%m-%d")
+
+
+def compute_daily_snapshot(
+    conn: sqlite3.Connection,
+    now: Optional[datetime] = None,
+    max_age_days: int = 3,
+) -> dict[str, dict]:
+    """Suskaičiuoja šios dienos min / max / vidurkį / medianą kiekvienai kuro rūšiai.
+
+    Imamos tik šviežios kainos (<= max_age_days), kad pasenusios degalinės neiškreiptų
+    Lietuvos dienos minimumo/maksimumo. Grąžina {fuel: {...}}.
+    """
+    now_dt = now or datetime.now(timezone.utc)
+    if now_dt.tzinfo is None:
+        now_dt = now_dt.replace(tzinfo=timezone.utc)
+    cutoff = (now_dt - timedelta(days=max_age_days)).strftime(_ISO_FMT)
+    day = local_date_str(now_dt)
+    now_iso = now_dt.strftime(_ISO_FMT)
+    out: dict[str, dict] = {}
+
+    for fuel in FUELS:
+        rows = conn.execute(
+            """SELECT cp.station_id, cp.price, cp.updated_at_source,
+                      COALESCE(NULLIF(TRIM(s.brand), ''), NULLIF(TRIM(s.name), ''), 'Degalinė') AS sname,
+                      s.city
+                 FROM current_prices cp
+                 JOIN stations s ON s.id = cp.station_id
+                WHERE cp.fuel = ?
+                  AND cp.price >= ? AND cp.price <= ?
+                  AND cp.updated_at_source IS NOT NULL
+                  AND cp.updated_at_source >= ?
+                ORDER BY cp.price ASC, cp.updated_at_source DESC, cp.station_id ASC""",
+            (fuel, STATS_MIN_PRICE, STATS_MAX_PRICE, cutoff),
+        ).fetchall()
+        if not rows:
+            continue
+        prices = [float(r["price"]) for r in rows if math.isfinite(float(r["price"]))]
+        if not prices:
+            continue
+        n = len(prices)
+        mid = n // 2
+        median_p = prices[mid] if n % 2 == 1 else (prices[mid - 1] + prices[mid]) / 2.0
+        avg_p = sum(prices) / n
+        lo = rows[0]
+        hi = rows[-1]
+        out[fuel] = {
+            "date": day,
+            "fuel": fuel,
+            "min_price": round(float(lo["price"]), 3),
+            "max_price": round(float(hi["price"]), 3),
+            "avg_price": round(avg_p, 3),
+            "median_price": round(median_p, 3),
+            "min_station_id": int(lo["station_id"]),
+            "min_station_name": str(lo["sname"])[:120],
+            "min_city": (str(lo["city"]).strip()[:80] or None) if lo["city"] else None,
+            "max_station_id": int(hi["station_id"]),
+            "max_station_name": str(hi["sname"])[:120],
+            "max_city": (str(hi["city"]).strip()[:80] or None) if hi["city"] else None,
+            "station_count": n,
+            "updated_at": now_iso,
+        }
+    return out
+
+
+def record_daily_stats(
+    conn: sqlite3.Connection,
+    now: Optional[datetime] = None,
+    max_age_days: int = 3,
+    commit: bool = True,
+) -> dict[str, dict]:
+    """Išsaugo / atnaujina šios dienos LT statistiką lentelėje `daily_stats`.
+
+    Per dieną vykstant keliems sinchronizavimams išsaugo tikrąjį dienos minimumą
+    (mažiausią matytą kainą) ir tikrąjį dienos maksimumą (didžiausią matytą kainą).
+    """
+    snap = compute_daily_snapshot(conn, now=now, max_age_days=max_age_days)
+    for item in snap.values():
+        conn.execute(
+            """INSERT INTO daily_stats (
+                   date, fuel, min_price, max_price, avg_price, median_price,
+                   min_station_id, min_station_name, min_city,
+                   max_station_id, max_station_name, max_city,
+                   station_count, updated_at
+               ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+               ON CONFLICT(date, fuel) DO UPDATE SET
+                   min_station_id   = CASE WHEN excluded.min_price < daily_stats.min_price
+                                           THEN excluded.min_station_id ELSE daily_stats.min_station_id END,
+                   min_station_name = CASE WHEN excluded.min_price < daily_stats.min_price
+                                           THEN excluded.min_station_name ELSE daily_stats.min_station_name END,
+                   min_city         = CASE WHEN excluded.min_price < daily_stats.min_price
+                                           THEN excluded.min_city ELSE daily_stats.min_city END,
+                   min_price        = MIN(daily_stats.min_price, excluded.min_price),
+                   max_station_id   = CASE WHEN excluded.max_price > daily_stats.max_price
+                                           THEN excluded.max_station_id ELSE daily_stats.max_station_id END,
+                   max_station_name = CASE WHEN excluded.max_price > daily_stats.max_price
+                                           THEN excluded.max_station_name ELSE daily_stats.max_station_name END,
+                   max_city         = CASE WHEN excluded.max_price > daily_stats.max_price
+                                           THEN excluded.max_city ELSE daily_stats.max_city END,
+                   max_price        = MAX(daily_stats.max_price, excluded.max_price),
+                   avg_price        = excluded.avg_price,
+                   median_price     = excluded.median_price,
+                   station_count    = excluded.station_count,
+                   updated_at       = excluded.updated_at""",
+            (
+                item["date"], item["fuel"], item["min_price"], item["max_price"],
+                item["avg_price"], item["median_price"],
+                item["min_station_id"], item["min_station_name"], item["min_city"],
+                item["max_station_id"], item["max_station_name"], item["max_city"],
+                item["station_count"], item["updated_at"],
+            ),
+        )
+    if commit and snap:
+        conn.commit()
+    return snap
+
+
+__all__.extend([
+    "safe_log_sync", "local_date_str", "compute_daily_snapshot",
+    "record_daily_stats",
+])

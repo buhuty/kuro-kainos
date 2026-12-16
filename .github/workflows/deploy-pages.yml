@@ -1,8 +1,8 @@
 # Kuro Sargas – 0 € HTTPS 24/7: kas 2 val. surenka ENA kainas ir publikuoja
-# frontend/ + data/latest.json + data/history.json į GitHub Pages.
+# frontend/ + data/latest.json + data/history.json + data/stats.json į GitHub Pages.
 #
 # Istorija tarp paleidimų išsaugoma be jokios DB: prieš surinkimą ankstesni
-# latest.json/history.json parsisiunčiami iš GYVO Pages puslapio (--seed-from).
+# latest/history/stats.json parsisiunčiami iš GYVO Pages puslapio (--seed-from).
 # Jei ENA ir seed abu nepavyksta (mažiau nei 100 degalinių su kainomis),
 # export_static grąžina kodą 3 ir šis darbas NEpublikuoja – gyvas puslapis lieka su
 # paskutiniais gerais duomenimis.
@@ -136,6 +136,13 @@ jobs:
           if grep -Eq "connect-src[^;\"]* http:[ ;\"]" site/index.html; then echo "::warning::CSP http: nepašalintas"; fi
           test -f site/index.html
           test -f site/data/latest.json
+          test -f site/data/stats.json
+          python - <<'PY'
+          import json
+          s = json.load(open("site/data/stats.json"))
+          assert s.get("schema_version") == 1, "stats.json: netinkamas schema_version"
+          assert "fuels" in s, "stats.json: nėra fuels"
+          PY
           touch site/.nojekyll
 
       - name: Upload Pages artifact

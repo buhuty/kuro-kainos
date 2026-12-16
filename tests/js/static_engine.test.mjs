@@ -373,6 +373,208 @@ test('ribos: history serija apkerpama iki 2000 paskutinių taškų', () => {
   assert.equal(h.stations['1'].D[1999][0], Date.parse(pts[2499][0]));
 });
 
+// ---------------- 6 etapas: stats.json (validateStats) ir dailyStats ----------------
+// xfail: žinoma klaida – testas PRIVALO nepavykti (strict); jei praeina – laikoma klaida (XPASS).
+const xfails = [];
+function xfail(name, reason, fn) {
+  try {
+    fn();
+  } catch (e) {
+    xfails.push(name + ' – ' + reason);
+    passed += 1;
+    return;
+  }
+  failures.push('XPASS (pašalinkite xfail) ' + name);
+}
+const DAY = 24 * H;
+const dayStr = (ms) => new Date(ms).toISOString().slice(0, 10);
+const sItem = (d, o) => Object.assign({ d, min: 1.5, max: 1.7, avg: 1.6, med: 1.6, n: 10, min_s: 'Pigi', min_c: 'Vilnius',
+  max_s: 'Brangi', max_c: 'Kaunas', u: d + 'T10:00:00Z' }, o || {});
+const STATS_RAW = {
+  schema_version: 1,
+  generated_at: ago(1),
+  fuels: {
+    D: [sItem('2026-12-14', { min: 1.52 }), sItem('2026-12-12'), sItem('2026-12-13', { max: 1.75 })],
+    95: [sItem('2026-12-15', { min: 1.6, max: 1.6, avg: 1.6, med: null })],
+    LPG: [],
+  },
+};
+
+test('validateStats: geras failas, rūšiavimas pagal datą, API laukų pavadinimai', () => {
+  const r = E.validateStats(STATS_RAW);
+  assert.ok(r.ok);
+  eq(Object.keys(r.stats.fuels).sort(), ['95', '98', 'D', 'LPG']);
+  eq(r.stats.fuels.D.map((p) => p.date), ['2026-12-12', '2026-12-13', '2026-12-14']);
+  eq(r.stats.fuels['98'], []);
+  const p = r.stats.fuels.D[2];
+  eq(Object.keys(p).sort(), ['avg_price', 'date', 'max_city', 'max_price', 'max_station', 'median_price', 'min_city',
+    'min_price', 'min_station', 'spread', 'station_count', 'updated_at']);
+  assert.equal(p.min_price, 1.52);
+  assert.equal(p.spread, 0.18);
+  assert.equal(p.min_station, 'Pigi');
+  assert.equal(r.stats.fuels['95'][0].median_price, null);
+  assert.equal(r.stats.fuels['95'][0].spread, 0);
+});
+test('validateStats: blogas failas -> ok:false', () => {
+  for (const bad of [null, undefined, 5, 'x', [], {}, { schema_version: 2, fuels: {} }, { schema_version: '1', fuels: {} },
+    { schema_version: 1 }, { schema_version: 1, fuels: null }, { schema_version: 1, fuels: 'D' }]) {
+    const r = E.validateStats(bad);
+    assert.equal(r.ok, false, JSON.stringify(bad));
+    assert.ok(typeof r.error === 'string' && r.error.length > 0);
+  }
+});
+test('validateStats: blogi įrašai praleidžiami, geri lieka', () => {
+  const good = sItem('2026-12-10');
+  const r = E.validateStats({ schema_version: 1, fuels: {
+    D: [good, null, 5, 'x', [], sItem('2026-12-1'), sItem(20261210), sItem('2026/12/10'), sItem(' 2026-12-10'),
+      sItem('2026-12-11', { min: 1.8, max: 1.7 }), sItem('2026-12-11', { min: 'NaN' }), sItem('2026-12-11', { min: NaN }),
+      sItem('2026-12-11', { max: Infinity }), sItem('2026-12-11', { avg: '1.6' }), sItem('2026-12-11', { min: true }),
+      sItem('2026-12-11', { min: 99 }), sItem('2026-12-11', { min: 0 }), sItem('2026-12-11', { avg: -1 }),
+      sItem('2026-12-09', { med: 'x', n: -5, u: 'NaN', min_s: 42, min_c: '  ', max_s: '<img src=x onerror=1>' }),
+      sItem('2026-12-08', { n: 1.5, max_s: 'A‮B\u0000C', max_c: 'Š'.repeat(500) }),
+      sItem('2026-12-07', { n: true })],
+    95: 'ne sąrašas', LPG: { 0: sItem('2026-12-10') }, X: [good],
+  } });
+  assert.ok(r.ok);
+  eq(r.stats.fuels.D.map((p) => p.date), ['2026-12-07', '2026-12-08', '2026-12-09', '2026-12-10']);
+  const p9 = r.stats.fuels.D[2];
+  assert.equal(p9.median_price, null);
+  assert.equal(p9.station_count, 0);
+  assert.equal(p9.updated_at, null);
+  assert.equal(p9.min_station, null);
+  assert.equal(p9.min_city, null);
+  assert.equal(p9.max_station, '<img src=x onerror=1>'); // tekstas, rodomas tik per textContent
+  const p8 = r.stats.fuels.D[1];
+  assert.equal(p8.station_count, 0);
+  assert.equal(p8.max_station, 'AB C');
+  assert.equal(p8.max_city.length, 80);
+  assert.equal(r.stats.fuels.D[0].station_count, 0);
+  eq(r.stats.fuels['95'], []);
+  eq(r.stats.fuels.LPG, []);
+  assert.ok(!('X' in r.stats.fuels));
+  assert.ok(!/NaN|undefined|Infinity/.test(JSON.stringify(r.stats)));
+});
+test('validateStats: ilgas sąrašas apkarpomas iki 4000 naujausių', () => {
+  const list = [];
+  for (let i = 0; i < 4100; i++) list.push(sItem(dayStr(Date.parse('2010-01-01T00:00:00Z') + i * DAY)));
+  const r = E.validateStats({ schema_version: 1, fuels: { D: list } });
+  assert.equal(r.stats.fuels.D.length, 4000);
+  assert.equal(r.stats.fuels.D[3999].date, list[4099].d);
+  assert.equal(r.stats.fuels.D[0].date, list[100].d);
+});
+test('validateStats: ateities datos atmetamos (kaip backend restore_stats)', () => {
+    const st = E.validateStats({ schema_version: 1, fuels: { D: [sItem('2026-12-15'), sItem('2099-01-01', { min: 0.5 })] } }).stats;
+    const r = E.dailyStats(DB, st, 'D', 30, NOW);
+    assert.equal(r.latest.date, '2026-12-16');
+    assert.ok(!r.points.some((p) => p.date === '2099-01-01'));
+  });
+test('validateStats: neegzistuojanti kalendorinė data (2026-02-30, 2026-13-45) atmetama', () => {
+    const st = E.validateStats({ schema_version: 1, fuels: { D: [sItem('2026-02-30'), sItem('2026-13-45'), sItem('2026-12-10')] } }).stats;
+    eq(st.fuels.D.map((p) => p.date), ['2026-12-10']);
+  });
+
+test('validateStats: dublikatų datos deduplikuojamos (vienas įrašas per datą)', () => {
+  const r = E.validateStats({ schema_version: 1, fuels: { D: [sItem('2026-12-10'), sItem('2026-12-10', { min: 1.4 }), sItem('2026-12-10', { min: 1.45 })] } });
+  assert.ok(r.ok);
+  eq(r.stats.fuels.D.map((p) => p.date), ['2026-12-10']);
+});
+test('validateStats: avg už min..max ribų (viršuje ir apačioje) atmetamas', () => {
+  const r = E.validateStats({ schema_version: 1, fuels: { D: [
+    sItem('2026-12-10'), sItem('2026-12-11', { avg: 1.8 }), sItem('2026-12-12', { avg: 1.4 }),
+  ] } });
+  eq(r.stats.fuels.D.map((p) => p.date), ['2026-12-10']);
+});
+test('validateStats: med už min..max ribų – visas įrašas atmetamas (kaip backend restore_stats)', () => {
+  const r = E.validateStats({ schema_version: 1, fuels: { D: [sItem('2026-12-10'), sItem('2026-12-11', { med: 1.9 })] } });
+  eq(r.stats.fuels.D.map((p) => p.date), ['2026-12-10']);
+});
+
+const STATS = E.validateStats(STATS_RAW).stats;
+test('dailyStats: su stats.json + gyvas šiandienos taškas iš latest.json', () => {
+  const r = E.dailyStats(DB, STATS, 'D', 30, NOW);
+  eq(r.points.map((p) => p.date), ['2026-12-12', '2026-12-13', '2026-12-14', '2026-12-16']);
+  assert.equal(r.fuel, 'D');
+  assert.equal(r.days, 30);
+  assert.equal(r.count, 4);
+  assert.equal(r.enough_data, true);
+  const live = r.latest;
+  // šviežios (≤ 3 d.) D kainos: id5 1.949 (5 val.), id6 1.949 (10 val.), id2 1.999, id1 2.109; id4 (100 val.) atmesta
+  assert.equal(live.date, '2026-12-16');
+  assert.equal(live.min_price, 1.949);
+  assert.equal(live.min_station, 'Orlen');             // vienoda kaina – naujesnė pirmiau
+  assert.equal(live.max_price, 2.109);
+  assert.equal(live.max_station, 'Circle K');
+  assert.equal(live.max_city, 'Vilnius');
+  assert.equal(live.station_count, 4);
+  assert.equal(live.median_price, 1.974);
+  assert.ok(Math.abs(live.avg_price - 2.0015) <= 0.0006);
+  assert.equal(live.spread, 0.16);
+  assert.equal(live.updated_at, RAW.last_successful_sync);
+  eq(r.period, { from: '2026-12-12', to: '2026-12-16', min_price: 1.5, max_price: 2.109,
+    avg_price: Math.round(((1.6 * 3 + live.avg_price) / 4) * 1000) / 1000 });
+  assert.equal(r.generated_at, iso(NOW));
+  assert.ok(!/NaN|undefined|Infinity/.test(JSON.stringify(r)));
+});
+test('dailyStats: be stats.json (null) – tik gyvas šiandienos taškas (live snapshot fallback)', () => {
+  for (const doc of [null, undefined, { fuels: {} }, { fuels: { D: 'x' } }]) {
+    const r = E.dailyStats(DB, doc, 'D', 30, NOW);
+    assert.equal(r.count, 1);
+    assert.equal(r.enough_data, false);
+    assert.equal(r.latest.date, '2026-12-16');
+    assert.equal(r.latest.min_price, 1.949);
+    eq(r.period, { from: '2026-12-16', to: '2026-12-16', min_price: 1.949, max_price: 2.109, avg_price: r.latest.avg_price });
+  }
+});
+test('dailyStats: šiandienos įrašas stats.json – gyvas taškas nepridedamas', () => {
+  const st = E.validateStats({ schema_version: 1, fuels: { D: [sItem('2026-12-15'), sItem('2026-12-16', { min: 1.4 })] } }).stats;
+  const r = E.dailyStats(DB, st, 'D', 30, NOW);
+  eq(r.points.map((p) => p.date), ['2026-12-15', '2026-12-16']);
+  assert.equal(r.latest.min_price, 1.4);
+});
+test('dailyStats: nekeičia stats objekto (gyvas taškas tik atsakyme)', () => {
+  const before = JSON.stringify(STATS);
+  E.dailyStats(DB, STATS, 'D', 30, NOW);
+  E.dailyStats(DB, STATS, 'D', 0, NOW);
+  assert.equal(JSON.stringify(STATS), before);
+});
+test('dailyStats: days=7 / 1 / 0 ir Vilniaus vidurnaktis', () => {
+  const list = [];
+  for (let i = 1; i <= 16; i++) list.push(sItem('2026-12-' + String(i).padStart(2, '0'), { min: 1.5 + i / 1000 }));
+  const st = E.validateStats({ schema_version: 1, fuels: { D: list } }).stats;
+  eq(E.dailyStats(DB, st, 'D', 7, NOW).points.map((p) => p.date),
+    ['2026-12-10', '2026-12-11', '2026-12-12', '2026-12-13', '2026-12-14', '2026-12-15', '2026-12-16']);
+  eq(E.dailyStats(DB, st, 'D', 1, NOW).points.map((p) => p.date), ['2026-12-16']);
+  assert.equal(E.dailyStats(DB, st, 'D', 0, NOW).count, 16);
+  assert.equal(E.dailyStats(DB, st, 'D', 0, NOW).days, 0);
+  // 2026-12-15 22:30 UTC = 2026-12-16 00:30 Vilniuje
+  eq(E.dailyStats(DB, st, 'D', 2, Date.parse('2026-12-15T22:30:00Z')).points.map((p) => p.date), ['2026-12-15', '2026-12-16']);
+  // 21:59 UTC – Vilniuje dar 15 d.: days=1 langas prasideda 15 d.
+  eq(E.dailyStats(DB, st, 'D', 1, Date.parse('2026-12-15T21:59:00Z')).points[0].date, '2026-12-15');
+});
+test('dailyStats: netinkami parametrai – fuel -> D, days apribojamas', () => {
+  assert.equal(E.dailyStats(DB, STATS, 'X', 30, NOW).fuel, 'D');
+  assert.equal(E.dailyStats(DB, STATS, '<script>', 30, NOW).fuel, 'D');
+  assert.equal(E.dailyStats(DB, STATS, 'D', 'abc', NOW).days, 30);
+  assert.equal(E.dailyStats(DB, STATS, 'D', -5, NOW).days, 0);
+  assert.equal(E.dailyStats(DB, STATS, 'D', 99999, NOW).days, 3650);
+  assert.equal(E.dailyStats(DB, STATS, 'D', 6.6, NOW).days, 7);
+});
+test('dailyStats: 98 / LPG / be DB / pasenusios kainos', () => {
+  const r98 = E.dailyStats(DB, STATS, '98', 30, NOW);
+  eq([r98.count, r98.latest, r98.period, r98.enough_data], [0, null, null, false]);
+  const lpg = E.dailyStats(DB, STATS, 'LPG', 30, NOW);
+  assert.equal(lpg.count, 1);
+  assert.equal(lpg.latest.min_price, 0.899);
+  assert.equal(lpg.latest.spread, 0);
+  const noDb = E.dailyStats(null, STATS, 'D', 30, NOW);
+  eq(noDb.points.map((p) => p.date), ['2026-12-12', '2026-12-13', '2026-12-14']);
+  const later = E.dailyStats(DB, null, 'D', 30, NOW + 10 * DAY); // visos kainos > 3 d.
+  eq([later.count, later.latest], [0, null]);
+  const r95 = E.dailyStats(DB, STATS, '95', 7, NOW);
+  eq(r95.points.map((p) => p.date), ['2026-12-15', '2026-12-16']);
+  assert.ok(!/NaN|undefined|Infinity/.test(JSON.stringify([r98, lpg, noDb, later, r95])));
+});
+
 // readLimited – async testai
 const asyncTests = [];
 function atest(name, fn) { asyncTests.push([name, fn]); }
@@ -412,6 +614,85 @@ atest('ribos: konstantos 8 MB / 15 MB', async () => {
   assert.equal(E.LIMITS.MAX_LATEST_BYTES, 8 * MB);
   assert.equal(E.LIMITS.MAX_HISTORY_BYTES, 15 * MB);
 });
+atest('getStats: 200 -> validuota ir talpinama; 500 / blogas failas / tinklo klaida -> null (404 – žr. žemiau)', async () => {
+  Object.assign(sandbox, { setTimeout, clearTimeout, AbortController });
+  const calls = [];
+  const respond = { mode: 'ok' };
+  sandbox.fetch = async (url) => {
+    calls.push(url);
+    if (respond.mode === '404') return new Response('nf', { status: 404 });
+    if (respond.mode === '500') return new Response('err', { status: 500 });
+    if (respond.mode === 'bad') return new Response(JSON.stringify({ schema_version: 2, fuels: {} }), { status: 200 });
+    if (respond.mode === 'net') throw new TypeError('Failed to fetch');
+    return new Response(JSON.stringify(STATS_RAW), { status: 200, headers: { 'Content-Type': 'application/json' } });
+  };
+  try {
+    E._state.stats = null;
+    const a = await E.getStats('https://x.test/data/');
+    eq(calls, ['https://x.test/data/stats.json']);
+    eq(a.fuels.D.map((p) => p.date), ['2026-12-12', '2026-12-13', '2026-12-14']);
+    const b = await E.getStats('https://x.test/data/');
+    assert.equal(calls.length, 1, 'antras kvietimas – iš atminties');
+    assert.equal(a, b);
+    for (const mode of ['500', 'bad', 'net']) {
+      E._state.stats = null;
+      respond.mode = mode;
+      const r = await E.getStats('https://x.test/data/');
+      assert.equal(r, null, mode);
+      assert.equal(E._state.stats, null, mode);
+    }
+    assert.equal(E.LIMITS.MAX_STATS_BYTES, 5 * MB);
+  } finally {
+    delete sandbox.fetch;
+    E._state.stats = null;
+  }
+});
+atest('getStats: 404 kešuoja tuščią rezultatą – antras kvietimas nedaro antros užklausos', async () => {
+  Object.assign(sandbox, { setTimeout, clearTimeout, AbortController });
+  // config.js nėra įkeltas į sandbox – ApiError su status laukeliu imituojamas (kaip produkcijoje)
+  const prevApiError = sandbox.window.KS.ApiError;
+  sandbox.window.KS.ApiError = class extends Error {
+    constructor(m, o = {}) { super(m); this.kind = o.kind; this.status = o.status || 0; }
+  };
+  const calls = [];
+  sandbox.fetch = async (url) => { calls.push(url); return new Response('nf', { status: 404 }); };
+  try {
+    E._state.stats = null;
+    const a = await E.getStats('https://x.test/data/');
+    assert.ok(a && a.fuels, 'tuščias stats objektas');
+    eq(a.fuels.D, []);
+    eq(a.fuels['98'], []);
+    const b = await E.getStats('https://x.test/data/');
+    assert.equal(calls.length, 1, 'antras kvietimas – be naujos fetch užklausos');
+    assert.equal(b, a);
+  } finally {
+    delete sandbox.fetch;
+    sandbox.window.KS.ApiError = prevApiError;
+    E._state.stats = null;
+  }
+});
+atest('getStats: tinklo klaida nekešuojama – kitas kvietimas bando iš naujo', async () => {
+  Object.assign(sandbox, { setTimeout, clearTimeout, AbortController });
+  const calls = [];
+  let fail = true;
+  sandbox.fetch = async (url) => {
+    calls.push(url);
+    if (fail) throw new TypeError('Failed to fetch');
+    return new Response(JSON.stringify(STATS_RAW), { status: 200, headers: { 'Content-Type': 'application/json' } });
+  };
+  try {
+    E._state.stats = null;
+    assert.equal(await E.getStats('https://x.test/data/'), null);
+    assert.equal(E._state.stats, null, 'klaida neturi būti kešuojama');
+    fail = false;
+    const r = await E.getStats('https://x.test/data/');
+    assert.equal(calls.length, 2, 'antras kvietimas turi kreiptis į tinklą');
+    eq(r.fuels.D.map((p) => p.date), ['2026-12-12', '2026-12-13', '2026-12-14']);
+  } finally {
+    delete sandbox.fetch;
+    E._state.stats = null;
+  }
+});
 for (const [name, fn] of asyncTests) {
   try {
     await fn();
@@ -422,6 +703,10 @@ for (const [name, fn] of asyncTests) {
 }
 
 console.log(`static_engine.js: ${passed} praėjo, ${failures.length} nepavyko`);
+if (xfails.length) {
+  console.log(`  xfail (žinomos klaidos, įskaičiuotos į „praėjo“): ${xfails.length}`);
+  xfails.forEach((x) => console.log('  XFAIL ' + x));
+}
 if (failures.length) {
   failures.forEach((f) => console.log('  FAIL ' + f));
   process.exit(1);

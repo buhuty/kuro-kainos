@@ -182,6 +182,15 @@
       if (!r) throw notFound();
       return { data: r, cached: false, cachedAt: null };
     },
+    dailyStats: async (fuel, days) => {
+      if (!isStatic()) return get('/api/stats/daily', { fuel, days });
+      const base = KS.config.dataBase;
+      if (!base) throw noConfig();
+      const db = await eng().getDb(base);
+      const statsDoc = await eng().getStats(base);
+      const r = eng().dailyStats(db, statsDoc, fuel, days, Date.now());
+      return { data: r, cached: false, cachedAt: null };
+    },
     /** entries: [{id, key}]. Statiniame režime – paieška ir pagal key (grąžina remapped). */
     batch: (entries) => (isStatic()
       ? staticCall((db, now) => eng().batch(db, entries, now))

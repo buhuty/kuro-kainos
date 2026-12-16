@@ -608,6 +608,117 @@ def create_app() -> FastAPI:
                                      "(pvz. „Gedimino pr. 1, Vilnius“).")
         return res
 
+    @app.get("/api/stats/daily")
+    def stats_daily(fuel: str = Query("D", pattern=FUEL_PATTERN),
+                    days: int = Query(30, ge=0, le=3650),
+                    conn: sqlite3.Connection = Depends(get_db)):
+        """Kasdienė Lietuvos kuro kainų statistika (žemiausia / vidurkis / aukščiausia).
+
+        `days=0` grąžina visą sukauptą statistiką (neribotai). Jei šios dienos
+        įrašas dar neužfiksuotas `daily_stats`, bet DB jau turi šviežių kainų –
+        paskaičiuojamas gyvas šios dienos taškas (tik skaitymui).
+        """
+        now = _now()
+        today = db.local_date_str(now)
+        if days > 0:
+            since = db.local_date_str(now - timedelta(days=days - 1))
+            rows = conn.execute(
+                """SELECT date, fuel, min_price, max_price, avg_price, median_price,
+                          min_station_name, min_city, max_station_name, max_city,
+                          station_count, updated_at
+                     FROM daily_stats
+                    WHERE fuel = ? AND date >= ?
+                    ORDER BY date ASC""",
+                (fuel, since),
+            ).fetchall()
+        else:
+            rows = conn.execute(
+                """SELECT date, fuel, min_price, max_price, avg_price, median_price,
+                          min_station_name, min_city, max_station_name, max_city,
+                          station_count, updated_at
+                     FROM daily_stats
+                    WHERE fuel = ?
+                    ORDER BY date ASC""",
+                (fuel,),
+            ).fetchall()
+
+        def _ok(v: Any) -> Optional[float]:
+            """Baigtinis skaičius db.STATS_MIN_PRICE..STATS_MAX_PRICE, kitaip None."""
+            if isinstance(v, bool) or not isinstance(v, (int, float)):
+                return None
+            f = float(v)
+            if not math.isfinite(f) or not (db.STATS_MIN_PRICE <= f <= db.STATS_MAX_PRICE):
+                return None
+            return round(f, 3)
+
+        points = []
+        for r in rows:
+            min_p = _ok(r["min_price"])
+            max_p = _ok(r["max_price"])
+            avg_p = _ok(r["avg_price"])
+            if min_p is None or max_p is None or avg_p is None:
+                continue  # sugadinta eilutė – praleidžiama
+            med_p = _ok(r["median_price"])
+            points.append({
+                "date": r["date"],
+                "min_price": min_p,
+                "max_price": max_p,
+                "avg_price": avg_p,
+                "median_price": med_p,
+                "spread": round(max(0.0, max_p - min_p), 3),
+                "min_station": r["min_station_name"],
+                "min_city": r["min_city"],
+                "max_station": r["max_station_name"],
+                "max_city": r["max_city"],
+                "station_count": int(r["station_count"] or 0),
+                "updated_at": r["updated_at"],
+            })
+
+        # Jei šiandienos eilutės dar nėra (pvz., DB užpildyta prieš atnaujinimą) –
+        # paskaičiuojamas gyvas tik skaitymui skirtas šios dienos taškas.
+        if not points or points[-1]["date"] < today:
+            snap = db.compute_daily_snapshot(conn, now=now).get(fuel)
+            if snap and None not in (_ok(snap["min_price"]), _ok(snap["max_price"]), _ok(snap["avg_price"])):
+                snap = dict(snap, median_price=_ok(snap["median_price"]))
+                points.append({
+                    "date": snap["date"],
+                    "min_price": snap["min_price"],
+                    "max_price": snap["max_price"],
+                    "avg_price": snap["avg_price"],
+                    "median_price": snap["median_price"],
+                    "spread": round(max(0.0, snap["max_price"] - snap["min_price"]), 3),
+                    "min_station": snap["min_station_name"],
+                    "min_city": snap["min_city"],
+                    "max_station": snap["max_station_name"],
+                    "max_city": snap["max_city"],
+                    "station_count": snap["station_count"],
+                    "updated_at": snap["updated_at"],
+                })
+
+        latest = points[-1] if points else None
+        period = None
+        if points:
+            mins = [p["min_price"] for p in points]
+            maxs = [p["max_price"] for p in points]
+            avgs = [p["avg_price"] for p in points]
+            period = {
+                "from": points[0]["date"],
+                "to": points[-1]["date"],
+                "min_price": min(mins),
+                "max_price": max(maxs),
+                "avg_price": round(sum(avgs) / len(avgs), 3),
+            }
+        return {
+            "fuel": fuel,
+            "days": days,
+            "count": len(points),
+            "enough_data": len(points) >= 2,
+            "latest": latest,
+            "period": period,
+            "points": points,
+            "generated_at": freshness.to_iso(now),
+        }
+
     @app.get("/api/status")
     def status(request: Request, conn: sqlite3.Connection = Depends(get_db)):
         stations_n = conn.execute("SELECT COUNT(*) FROM stations").fetchone()[0]

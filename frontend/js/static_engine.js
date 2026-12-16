@@ -18,9 +18,12 @@
   const MAX_STR = 160;
   const MAX_LATEST_BYTES = 8 * 1024 * 1024;
   const MAX_HISTORY_BYTES = 15 * 1024 * 1024;
+  const MAX_STATS_BYTES = 5 * 1024 * 1024;
   const MAX_PHOTON_BYTES = 1024 * 1024;
   const MAX_STATIONS = 20000;
   const MAX_SERIES_POINTS = 2000;
+  const MAX_STATS_DAYS = 4000;
+  const DATE_RX = /^\d{4}-\d{2}-\d{2}$/;
 
   /* ------------------------------------------------------- Pagalbinės */
   function isNum(v) {
@@ -219,6 +222,144 @@
       out[sid] = fuels;
     });
     return { ok: true, hist: { stations: out } };
+  }
+
+  /** Tikra kalendorinė data (atmeta 2026-02-30, 2026-13-45). */
+  function isRealDate(d) {
+    const y = Number(d.slice(0, 4));
+    const m = Number(d.slice(5, 7));
+    const dd = Number(d.slice(8, 10));
+    const t = new Date(Date.UTC(y, m - 1, dd));
+    return t.getUTCFullYear() === y && t.getUTCMonth() === m - 1 && t.getUTCDate() === dd;
+  }
+
+  /** stats.json -> {ok, stats: {fuels: {fuel: [...]}}}. Blogi įrašai praleidžiami. */
+  function validateStats(raw) {
+    if (!raw || typeof raw !== 'object' || raw.schema_version !== 1 || !raw.fuels || typeof raw.fuels !== 'object') {
+      return { ok: false, error: 'Netinkamas statistikos failas.' };
+    }
+    const fuels = {};
+    const today = localDateStr(Date.now());
+    FUELS.forEach((f) => {
+      const src = Array.isArray(raw.fuels[f]) ? raw.fuels[f].slice(-MAX_STATS_DAYS) : [];
+      const byDate = new Map();
+      src.forEach((it) => {
+        if (!it || typeof it !== 'object' || typeof it.d !== 'string' || !DATE_RX.test(it.d)) return;
+        if (!isRealDate(it.d) || it.d > today) return;
+        const minP = validPrice(it.min);
+        const maxP = validPrice(it.max);
+        const avgP = validPrice(it.avg);
+        if (minP === null || maxP === null || avgP === null || minP > maxP) return;
+        if (avgP < minP || avgP > maxP) return;
+        const medP = validPrice(it.med);
+        if (medP !== null && (medP < minP || medP > maxP)) return;
+        const n = Number.isSafeInteger(it.n) && it.n >= 0 && it.n <= MAX_STATIONS ? it.n : 0;
+        byDate.set(it.d, {
+          date: it.d,
+          min_price: round(minP, 3),
+          max_price: round(maxP, 3),
+          avg_price: round(avgP, 3),
+          median_price: medP === null ? null : round(medP, 3),
+          spread: round(Math.max(0, maxP - minP), 3),
+          min_station: str(it.min_s, 120),
+          min_city: str(it.min_c, 80),
+          max_station: str(it.max_s, 120),
+          max_city: str(it.max_c, 80),
+          station_count: n,
+          updated_at: parseIso(it.u) === null ? null : it.u,
+        });
+      });
+      const list = Array.from(byDate.values());
+      list.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+      fuels[f] = list;
+    });
+    return { ok: true, stats: { fuels } };
+  }
+
+  function localDateStr(ms) {
+    try {
+      const fmt = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Vilnius', year: 'numeric', month: '2-digit', day: '2-digit' });
+      const v = fmt.format(new Date(ms));
+      if (DATE_RX.test(v)) return v;
+    } catch (e) { /* fallback UTC */ }
+    return new Date(ms).toISOString().slice(0, 10);
+  }
+
+  function liveSnapshotForDay(db, fuel, nowMs) {
+    if (!db || !Array.isArray(db.stations)) return null;
+    const since = nowMs - 3 * 86400 * 1000;
+    const rows = [];
+    db.stations.forEach((s) => {
+      const pr = s.prices && s.prices[fuel];
+      if (!pr) return;
+      const t = parseIso(pr.updated_at);
+      if (t === null || t < since) return;
+      rows.push({ s, price: pr.price, t });
+    });
+    if (!rows.length) return null;
+    rows.sort((a, b) => (a.price - b.price) || (b.t - a.t) || (a.s.id - b.s.id));
+    const n = rows.length;
+    const mid = Math.floor(n / 2);
+    const med = n % 2 === 1 ? rows[mid].price : (rows[mid - 1].price + rows[mid].price) / 2;
+    const avg = rows.reduce((acc, r) => acc + r.price, 0) / n;
+    const lo = rows[0];
+    const hi = rows[n - 1];
+    const label = (st) => st.brand || st.name || 'Degalinė';
+    return {
+      date: localDateStr(nowMs),
+      min_price: round(lo.price, 3),
+      max_price: round(hi.price, 3),
+      avg_price: round(avg, 3),
+      median_price: round(med, 3),
+      spread: round(Math.max(0, hi.price - lo.price), 3),
+      min_station: label(lo.s),
+      min_city: lo.s.city || null,
+      max_station: label(hi.s),
+      max_city: hi.s.city || null,
+      station_count: n,
+      updated_at: db.last_successful_sync || db.generated_at || toIso(nowMs),
+    };
+  }
+
+  /** /api/stats/daily atitikmuo statiniame režime. */
+  function dailyStats(db, statsDoc, fuelRaw, daysRaw, nowMs) {
+    const fuel = fuelOf(fuelRaw);
+    const days = Math.round(clamp(daysRaw, 0, 3650, 30));
+    const all = statsDoc && statsDoc.fuels && Array.isArray(statsDoc.fuels[fuel]) ? statsDoc.fuels[fuel].slice() : [];
+    const today = localDateStr(nowMs);
+    if (!all.length || all[all.length - 1].date < today) {
+      const live = liveSnapshotForDay(db, fuel, nowMs);
+      if (live) all.push(live);
+    }
+    let points = all;
+    if (days > 0) {
+      const cutoff = localDateStr(nowMs - (days - 1) * 86400 * 1000);
+      points = all.filter((p) => p.date >= cutoff);
+    }
+    const latest = points.length ? points[points.length - 1] : null;
+    let period = null;
+    if (points.length) {
+      const mins = points.map((p) => p.min_price);
+      const maxs = points.map((p) => p.max_price);
+      const avg = points.reduce((acc, p) => acc + p.avg_price, 0) / points.length;
+      period = {
+        from: points[0].date,
+        to: points[points.length - 1].date,
+        min_price: Math.min(...mins),
+        max_price: Math.max(...maxs),
+        avg_price: round(avg, 3),
+      };
+    }
+    return {
+      fuel,
+      days,
+      count: points.length,
+      enough_data: points.length >= 2,
+      latest,
+      period,
+      points,
+      generated_at: toIso(nowMs),
+    };
   }
 
   /* ----------------------------------------------------------- Užklausos */
@@ -465,6 +606,8 @@
     inflight: null,
     hist: null,
     histInflight: null,
+    stats: null,
+    statsInflight: null,
   };
 
   function emit(detail) {
@@ -579,7 +722,10 @@
     state.fromCache = false;
     state.lastError = null;
     state.memoryOnly = !writeCache(base, v.db, state.fetchedAt);
-    if (changed) state.hist = null; // nauja istorija – perkrausime atidarius detalų langą
+    if (changed) {
+      state.hist = null; // nauja istorija – perkrausime atidarius detalų langą
+      state.stats = null;
+    }
     emit(Object.assign(status(), { changed }));
     return state.db;
   }
@@ -594,6 +740,7 @@
     if (state.base !== base) {
       state.db = null;
       state.hist = null;
+      state.stats = null;
       state.base = base;
       state.inflight = null;
       const c = readCache(base);
@@ -641,6 +788,30 @@
     return state.histInflight;
   }
 
+  async function getStats(base) {
+    if (state.stats) return state.stats;
+    if (!state.statsInflight) {
+      const timeoutMs = (KS.config && KS.config.REQUEST_TIMEOUT_MS) || 10000;
+      state.statsInflight = fetchJson(base + 'stats.json', timeoutMs, MAX_STATS_BYTES).then((raw) => {
+        const v = validateStats(raw);
+        if (!v.ok) throw ApiErr(v.error, 'data');
+        state.stats = v.stats;
+        return v.stats;
+      }).catch((e) => {
+        // 404 (failo dar nėra) – kešuojame tuščią rezultatą, kad nekartotume užklausos; šiandiena skaičiuojama iš latest.json.
+        // Tinklo/validacijos klaida – nekešuojame (state.stats lieka null), kita užklausa bandys iš naujo.
+        if (e && e.status === 404) {
+          const empty = {};
+          FUELS.forEach((f) => { empty[f] = []; });
+          state.stats = { fuels: empty };
+          return state.stats;
+        }
+        return null;
+      }).finally(() => { state.statsInflight = null; });
+    }
+    return state.statsInflight;
+  }
+
   /** Nustatymų „Tikrinti“: parsiunčia ir validuoja latest.json nurodytu adresu. */
   async function check(base) {
     const raw = await fetchJson(base + 'latest.json', (KS.config && KS.config.REQUEST_TIMEOUT_MS) || 10000, MAX_LATEST_BYTES);
@@ -678,11 +849,11 @@
   KS.staticEngine = {
     // grynos funkcijos (testuojamos Node)
     fold, haversineKm, parseIso, toIso, describe, freshnessStatus, freshnessText, priceObject,
-    validateLatest, validateHistory, serializeDb, nearby, cheapest, cities, station, batch, history,
-    searchCities, exactCity, parsePhoton, readLimited,
-    LIMITS: { MAX_LATEST_BYTES, MAX_HISTORY_BYTES, MAX_PHOTON_BYTES, MAX_STATIONS, MAX_SERIES_POINTS },
+    validateLatest, validateHistory, validateStats, serializeDb, nearby, cheapest, cities, station, batch, history,
+    dailyStats, searchCities, exactCity, parsePhoton, readLimited,
+    LIMITS: { MAX_LATEST_BYTES, MAX_HISTORY_BYTES, MAX_STATS_BYTES, MAX_PHOTON_BYTES, MAX_STATIONS, MAX_SERIES_POINTS },
     // įkėlimas
-    getDb, getHistory, check, photon, status,
+    getDb, getHistory, getStats, check, photon, status,
     get db() { return state.db; },
     _state: state,
   };
